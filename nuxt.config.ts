@@ -103,7 +103,7 @@ export default defineNuxtConfig({
   discord: {
     autoStart: !publicReference,
     reference: publicReference
-      ? { access: 'public' }
+      ? { access: 'public', dashboardOrigin: 'http://localhost:3435' }
       : false,
     watch: {
       enabled: true,
