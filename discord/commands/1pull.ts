@@ -10,18 +10,13 @@ export default defineSlashCommand(async (pool?: string) => {
     autocomplete: searchGachaPool,
   })
 
-  const executor = await getGachaExecutor(useInteraction()!.user.id, pool)
-  if (!executor) {
+  const pull = await pullGacha(useInteraction()!.user.id, pool, 1)
+  if (!pull)
     return '未找到指定的寻访卡池，请检查卡池名称是否正确。'
-  }
-
-  const result = executor.doGachaOnce()
-
-  if (!result) {
+  if (!pull.formatted)
     return '寻访卡池剩余抽取次数已耗尽'
-  }
 
-  return `本次寻访卡池为：${executor.clientPool.gachaPoolName}
-已寻访次数：${executor.state.counter}
-你抽到了：${formatGachaPull(result)}`
+  return `本次寻访卡池为：${pull.poolName}
+已寻访次数：${pull.executor.state.counter}
+你抽到了：${pull.formatted}`
 })
