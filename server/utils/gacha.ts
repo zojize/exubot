@@ -1,6 +1,7 @@
 import type { GachaPoolClientData as ClientPool } from 'prts-widgets/widgets/GachaSimulatorV2/gamedata-types'
 import type { GachaDBServer, GachaPoolClientData as ServerPool } from 'prts-widgets/widgets/GachaSimulatorV2/types'
 import fs from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as delay } from 'node:timers/promises'
 import { WEEDY_ENDPOINT } from 'prts-widgets/utils/consts'
 import { GachaExecutor } from 'prts-widgets/widgets/GachaSimulatorV2/gacha-utils/base'
@@ -20,8 +21,29 @@ export function readCharacters(): Record<string, { name: string }> {
   return characters
 }
 
-type Executor = GachaExecutor & { clientPool: ClientPool }
-const users = new Map<string, { last: Executor, pools: Map<string, Executor> }>()
+let database: DatabaseSync | undefined
+
+function getGachaDatabase() {
+  if (database)
+    return database
+
+  const db = new DatabaseSync('data/gacha.sqlite', { timeout: 750 })
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS gacha_pools (
+      user_id TEXT NOT NULL, pool_id TEXT NOT NULL, state TEXT NOT NULL CHECK (json_valid(state)),
+      PRIMARY KEY (user_id, pool_id)
+    );
+    CREATE TABLE IF NOT EXISTS gacha_users (
+      user_id TEXT PRIMARY KEY NOT NULL, last_pool_id TEXT NOT NULL
+    );`)
+  }
+  catch (error) {
+    db.close()
+    throw error
+  }
+  database = db
+  return db
+}
 
 type ServerTable = Record<string, ServerPool>
 let serverTable: ServerTable | undefined
@@ -82,27 +104,56 @@ function getClientPools() {
   return clientPools
 }
 
-export async function getGachaExecutor(userId: string, poolId?: string) {
+function drawFromPool(db: DatabaseSync, tables: ServerTable, userId: string, poolId: string | undefined, count: 1 | 10) {
+  const id = poolId ?? db.prepare('SELECT last_pool_id FROM gacha_users WHERE user_id = ?').get(userId)?.last_pool_id
+  const clientPool = id === undefined
+    ? getClientPools().find(pool => tables[pool.gachaPoolId])
+    : getClientPools().find(pool => pool.gachaPoolId === id)
+  if (!clientPool || !tables[clientPool.gachaPoolId])
+    return
+
+  const executor = new GachaExecutor(tables[clientPool.gachaPoolId], clientPool)
+  const saved = db.prepare('SELECT state FROM gacha_pools WHERE user_id = ? AND pool_id = ?').get(userId, clientPool.gachaPoolId)
+  if (saved) {
+    executor.state = JSON.parse(saved.state as string)
+    // JSON represents the simulator's unlimited pull cap as null.
+    executor.state.gachaTimes ??= Number.POSITIVE_INFINITY
+  }
+
+  const pulls = []
+  for (let i = 0; i < count; i++) {
+    const pull = executor.doGachaOnce()
+    if (!pull)
+      break
+    pulls.push(pull)
+  }
+  const formatted = pulls.length
+    ? formatGachaPull(pulls)
+    : undefined
+  db.prepare(`INSERT INTO gacha_pools (user_id, pool_id, state) VALUES (?, ?, ?)
+    ON CONFLICT (user_id, pool_id) DO UPDATE SET state = excluded.state`)
+    .run(userId, clientPool.gachaPoolId, JSON.stringify(executor.state))
+  db.prepare(`INSERT INTO gacha_users (user_id, last_pool_id) VALUES (?, ?)
+    ON CONFLICT (user_id) DO UPDATE SET last_pool_id = excluded.last_pool_id`)
+    .run(userId, clientPool.gachaPoolId)
+  return { executor, poolName: clientPool.gachaPoolName, formatted }
+}
+
+export async function pullGacha(userId: string, poolId: string | undefined, count: 1 | 10) {
   const tables = await getServerTable()
-  const user = users.get(userId)
-  if (!poolId && user)
-    return user.last
-
-  const clientPool = poolId
-    ? getClientPools().find(pool => pool.gachaPoolId === poolId)
-    : getClientPools().find(pool => tables[pool.gachaPoolId])
-  if (!clientPool)
-    return
-  const serverPool = tables[clientPool.gachaPoolId]
-  if (!serverPool)
-    return
-
-  const pools = user?.pools ?? new Map<string, Executor>()
-  const executor = pools.get(clientPool.gachaPoolId)
-    ?? Object.assign(new GachaExecutor(serverPool, clientPool), { clientPool })
-  pools.set(clientPool.gachaPoolId, executor)
-  users.set(userId, { last: executor, pools })
-  return executor
+  const db = getGachaDatabase()
+  // Lock before reading the last pool or counters, including across bot processes.
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const result = drawFromPool(db, tables, userId, poolId, count)
+    db.exec('COMMIT')
+    return result
+  }
+  catch (error) {
+    if (db.isTransaction)
+      db.exec('ROLLBACK')
+    throw error
+  }
 }
 
 export async function searchGachaPool(query: string) {
@@ -141,7 +192,6 @@ export async function searchGachaPool(query: string) {
   return choices
 }
 
-type MaybeArray<T> = T | T[]
 const starVariants = [
   '☆',
   '☆☆',
@@ -157,11 +207,9 @@ function decorateCharName(name: string, rarity: number) {
     : name
 }
 
-export function formatGachaPull(pull: MaybeArray<NonNullable<ReturnType<GachaExecutor['doGachaOnce']>>>) {
+function formatGachaPull(pulls: NonNullable<ReturnType<GachaExecutor['doGachaOnce']>>[]) {
   const chars = readCharacters()
-  const rows = (Array.isArray(pull)
-    ? pull
-    : [pull])
+  const rows = pulls
     .map(({ charId, rarity }) => ({ name: chars[charId]?.name ?? charId, rarity }))
   const maxLength = Math.max(...rows.map(({ name }) => name.length))
   return rows

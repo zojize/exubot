@@ -15,9 +15,9 @@ pnpm test
 
 Set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID` in `.env` to connect the bot to Discord, then run `pnpm dev`. For production, run `pnpm build`, set the same variables in the service environment, and run `pnpm start` from the project directory.
 
-The gacha commands use the game data submodule and download pool metadata from Weedy. The dice command uses Chrome, ffmpeg, and the online dice renderer. Place the animation files in `data/gacha_begin.gif` and `data/gacha_open.gif`. The task and screenshot commands need a connected MAA worker and a writable `data/` directory.
+The gacha commands use the game data submodule and download pool metadata from Weedy. Keep `data/gacha.sqlite` on a persistent writable disk to retain each player’s pulls, pity, and last selected pool across restarts. The dice command uses Chrome, ffmpeg, and the online dice renderer. Place the animation files in `data/gacha_begin.gif` and `data/gacha_open.gif`. The task and screenshot commands need a connected MAA worker and a writable `data/` directory.
 
-The Docker image includes the game tables, Chromium, and ffmpeg. Mount a writable `/app/data` for persistent tasks and screenshots. If mounting the entire directory, include the game data submodule and both GIFs in the mount. To use dice in Docker, run with `--init` and configure the [Chromium sandbox capability](https://pptr.dev/guides/docker).
+The Docker image includes the game tables, Chromium, and ffmpeg. Mount a writable `/app/data` for gacha progress, tasks, and screenshots. If mounting the entire directory, include the game data submodule and both GIFs in the mount. To use dice in Docker, run with `--init` and configure the [Chromium sandbox capability](https://pptr.dev/guides/docker).
 
 ## Acknowledgement
 
