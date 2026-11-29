@@ -260,8 +260,8 @@ catalogs:
       specifier: ^14.28.1
       version: 14.28.1
     nuxt-discord:
-      specifier: 0.2.0
-      version: 0.2.0
+      specifier: 0.2.1
+      version: 0.2.1
     puppeteer:
       specifier: ^25.19.0
       version: 25.19.0
@@ -278,7 +278,7 @@ importers:
         version: 14.28.1
       nuxt-discord:
         specifier: catalog:server
-        version: 0.2.0(031f2dfb4750c165cb9b63bf112fca44)
+        version: 0.2.1(031f2dfb4750c165cb9b63bf112fca44)
       puppeteer:
         specifier: catalog:server
         version: 25.19.0
@@ -5234,8 +5234,8 @@ packages:
   nth-check@2.1.1:
     resolution: {integrity: sha512-lqjrjmaOoAnWfMmBPL+XNnynZh2+swxiX3WUE0s4yEHI6m+AwrK2UZOimIRl3X/4QctVqS8AiZjFqyOGrMXb/w==}
 
-  nuxt-discord@0.2.0:
-    resolution: {integrity: sha512-/+mbv2ku9vPvtfAFr4MlpbmH7dOoek0dLEn/qI55mJXhwGtjLuJuSglCBxYCkyJv3py4h1SE1L3AUnaLVkrp8A==}
+  nuxt-discord@0.2.1:
+    resolution: {integrity: sha512-ml3upS5DN1XpAyHM5X5gDLuZNVJbj20CgqZJNg88iiAgNbH946Y2AAWxUfzAmIk1rmnuBYMREtZMtR7l1xCVJg==}
     peerDependencies:
       discord.js: ^14.28.1
 
@@ -12263,7 +12263,7 @@ snapshots:
     dependencies:
       boolbase: 1.0.0
 
-  nuxt-discord@0.2.0(031f2dfb4750c165cb9b63bf112fca44):
+  nuxt-discord@0.2.1(031f2dfb4750c165cb9b63bf112fca44):
     dependencies:
       '@fontsource-variable/source-sans-3': 5.3.1
       '@iconify-json/lucide': 1.2.159

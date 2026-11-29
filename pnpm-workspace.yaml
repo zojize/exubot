@@ -3,7 +3,7 @@ minimumReleaseAgeExclude:
   - '@nuxt/devtools-kit@4.2.2'
   - '@nuxt/devtools@4.2.2'
   - '@puppeteer/browsers@3.3.0'
-  - nuxt-discord@0.2.0
+  - nuxt-discord@0.2.1
   - puppeteer-core@25.19.0
   - puppeteer@25.19.0
 
@@ -50,5 +50,5 @@ catalogs:
   server:
     chokidar: ^6.0.0
     discord.js: ^14.28.1
-    nuxt-discord: 0.2.0
+    nuxt-discord: 0.2.1
     puppeteer: ^25.19.0
