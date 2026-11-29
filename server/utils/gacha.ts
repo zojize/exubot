@@ -106,9 +106,10 @@ function getClientPools() {
 
 function drawFromPool(db: DatabaseSync, tables: ServerTable, userId: string, poolId: string | undefined, count: 1 | 10) {
   const id = poolId ?? db.prepare('SELECT last_pool_id FROM gacha_users WHERE user_id = ?').get(userId)?.last_pool_id
-  const clientPool = id === undefined
-    ? getClientPools().find(pool => tables[pool.gachaPoolId])
-    : getClientPools().find(pool => pool.gachaPoolId === id)
+  const pools = getClientPools()
+  let clientPool = pools.find(pool => pool.gachaPoolId === id)
+  if (poolId === undefined && (!clientPool || !tables[clientPool.gachaPoolId]))
+    clientPool = pools.find(pool => tables[pool.gachaPoolId])
   if (!clientPool || !tables[clientPool.gachaPoolId])
     return
 

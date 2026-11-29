@@ -74,6 +74,7 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
     const pools = [
       pool,
       { ...pool, gachaPoolId: 'second', gachaPoolName: 'Second Pool' },
+      { ...pool, gachaPoolId: 'expired', gachaPoolName: 'Retired Pool' },
     ]
     await write(`${excel}/gacha_table.json`, JSON.stringify({
       gachaPoolClient: pools,
@@ -98,9 +99,12 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
         upCharInfo: { perCharList: [] },
       },
     }
-    await write('public/gacha_table.json', JSON.stringify({
-      gachaPoolClient: pools.map(({ gachaPoolId }) => ({ gachaPoolId, gachaPoolDetail })),
-    }))
+    function publishPools(available) {
+      return write('public/gacha_table.json', JSON.stringify({
+        gachaPoolClient: available.map(({ gachaPoolId }) => ({ gachaPoolId, gachaPoolDetail })),
+      }))
+    }
+    await publishPools(pools)
 
     function startBot() {
       dev = spawn(process.execPath, [
@@ -183,8 +187,10 @@ ${edited}`)
     await pull('寻访一次', 1, 'second')
     await pull('寻访十次', 11)
     await pull('other', 1)
+    await pull('other', 1, 'expired')
     dev.kill('SIGKILL')
     await stopped
+    await publishPools(pools.filter(pool => pool.gachaPoolId !== 'expired'))
     startBot()
     await waitForDescription('Edited pull')
 
@@ -198,6 +204,7 @@ ${edited}`)
     const db = new DatabaseSync(join(app, 'data/gacha.sqlite'))
     try {
       const progress = db.prepare('SELECT state FROM gacha_pools WHERE user_id = ? AND pool_id = ?')
+      assert.equal(JSON.parse(progress.get('other-player', 'expired').state).counter, 1)
       const saved = JSON.parse(progress.get('dashboard-preview-user', 'second').state)
       assert.equal(saved.non6StarCount, 22)
       assert.equal(saved.guarantee5Avail, 0)
