@@ -1,11 +1,12 @@
 [build]
-publish = "dist"
-command = "pnpm run build"
+publish = ".output/public"
+command = "pnpm exec nuxt generate --preset static"
 
 [build.environment]
 NODE_VERSION = "24"
+EXUBOT_PUBLIC_REFERENCE = "true"
 
-[[redirects]]
-from = "/*"
-to = "/index.html"
-status = 200
+[[headers]]
+for = "/api/discord/reference"
+[headers.values]
+Content-Type = "application/json; charset=utf-8"
