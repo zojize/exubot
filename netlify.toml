@@ -8,5 +8,6 @@ EXUBOT_PUBLIC_REFERENCE = "true"
 
 [[headers]]
 for = "/api/discord/reference"
+
 [headers.values]
 Content-Type = "application/json; charset=utf-8"
