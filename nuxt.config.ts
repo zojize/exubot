@@ -1,6 +1,9 @@
 import path from 'node:path'
+import process from 'node:process'
 import { pwa } from './app/config/pwa'
 import { appDescription } from './app/constants/index'
+
+const publicReference = process.env.EXUBOT_PUBLIC_REFERENCE === 'true'
 
 export default defineNuxtConfig({
   modules: [
@@ -71,6 +74,7 @@ export default defineNuxtConfig({
     prerender: {
       crawlLinks: false,
       routes: ['/'],
+      ...(publicReference && { failOnError: true }),
     },
   },
 
@@ -85,8 +89,22 @@ export default defineNuxtConfig({
     },
   },
 
+  hooks: {
+    'nitro:config': function (config) {
+      if (!publicReference)
+        return
+      // Only this public, static deployment can prerender the reference.
+      config.routeRules ??= {}
+      for (const route of ['/commands', '/api/discord/reference'])
+        config.routeRules[route] = { ...config.routeRules[route], prerender: true }
+    },
+  },
+
   discord: {
-    autoStart: true,
+    autoStart: !publicReference,
+    reference: publicReference
+      ? { access: 'public' }
+      : false,
     watch: {
       enabled: true,
       sync: false,

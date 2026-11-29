@@ -37,6 +37,9 @@ export const pwa: Partial<ModuleOptions> = {
   generateSW: {
     globPatterns: ['**/*.{js,css,html,txt,png,ico,svg}'],
     navigateFallbackDenylist: [/^\/api\//],
+    ...(process.env.EXUBOT_PUBLIC_REFERENCE === 'true' && {
+      navigateFallbackAllowlist: [/^\/(?:\?.*)?$/],
+    }),
     navigateFallback: '/',
     cleanupOutdatedCaches: true,
     runtimeCaching: [
