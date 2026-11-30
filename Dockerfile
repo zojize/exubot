@@ -18,10 +18,11 @@ RUN --mount=type=cache,id=exubot-pnpm,target=/pnpm/store \
 FROM node:24-alpine AS production-stage
 
 WORKDIR /app
-RUN apk add --no-cache chromium ffmpeg \
+RUN apk add --no-cache chromium ffmpeg python3 py3-pillow \
     && mkdir -p data && chown node:node data
 ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 COPY --from=build-stage /app/.output ./.output
+COPY headhunting ./headhunting
 COPY data/ArknightsGameResource/gamedata/excel/character_table.json data/ArknightsGameResource/gamedata/excel/gacha_table.json ./data/ArknightsGameResource/gamedata/excel/
 
 USER node

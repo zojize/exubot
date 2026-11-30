@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { copyFile, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -29,12 +29,23 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
     for (const path of [
       'discord/commands',
       'server/utils',
+      'server/services/headhunting',
+      'shared',
+      'data/headhunting/bag',
+      'data/headhunting/renderer/assets/award/kernel',
       'public',
       excel,
     ])
       await mkdir(join(app, path), { recursive: true })
-    for (const path of ['discord/commands/1pull.ts', 'discord/commands/10pull.ts', 'server/utils/gacha.ts'])
+    for (const path of [
+      'discord/commands/1pull.ts',
+      'discord/commands/10pull.ts',
+      'server/utils/gacha.ts',
+      'server/services/headhunting/command.ts',
+      'server/services/headhunting/controls.ts',
+    ])
       await copyFile(join(root, path), join(app, path))
+    await cp(join(root, 'shared/headhunting'), join(app, 'shared/headhunting'), { recursive: true })
     const modules = join(app, 'node_modules')
     await mkdir(modules)
     for (const name of await readdir(join(root, 'node_modules'))) {
@@ -45,7 +56,22 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
     const write = (path, data) => writeFile(join(app, path), data)
     const single = join(app, 'discord/commands/1pull.ts')
     const before = await readFile(single, 'utf8')
-    await write('discord/commands/other.ts', before.replace('寻访一次', 'other').replace('useInteraction()!.user.id', '"other-player"'))
+    await write('discord/commands/other.ts', before.replace('寻访一次', 'other').replace('interaction.user.id', '"other-player"'))
+    await write('discord/commands/retry.ts', before.replace('寻访一次', 'retry')
+      .replace('interaction.user.id', '"retry-player"').replace('interaction.id ?? randomUUID()', '"repeated-interaction"'))
+    const service = await readFile(join(app, 'server/utils/gacha.ts'), 'utf8')
+    await write('server/utils/gacha.ts', `${service}\nexport const fixtureExecutor = () => GachaExecutor\n`)
+    // The renderer is tested independently. This worker keeps background prefetches local to the fixture.
+    await writeFile(join(app, 'render-fixture'), '#!/bin/sh\nprintf GIF89a > "$2"\n', { mode: 0o700 })
+    for (const tier of [4, 5, 6])
+      await write(`data/headhunting/bag/drop-${tier}.gif`, 'GIF89a')
+    for (const icon of ['operator', 'guaranteed', 'certificate'])
+      await write(`data/headhunting/renderer/assets/award/kernel/${icon}.png`, 'fixture')
+    await write('data/headhunting/renderer/operators.json', JSON.stringify({
+      operator: { rarity: 4 },
+      guaranteed: { rarity: 5 },
+      featured: { rarity: 6 },
+    }))
     await write('package.json', '{"type":"module","private":true}')
     await write('app.vue', '<template><div /></template>')
     await write('pool-endpoint.mjs', `export const WEEDY_ENDPOINT = ${JSON.stringify(origin)}`)
@@ -75,6 +101,26 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
       pool,
       { ...pool, gachaPoolId: 'second', gachaPoolName: 'Second Pool' },
       { ...pool, gachaPoolId: 'expired', gachaPoolName: 'Retired Pool' },
+      {
+        ...pool,
+        gachaPoolId: 'LINKAGE_test',
+        gachaPoolName: 'Linkage Pool',
+        gachaRuleType: 2,
+        linkageParam: { guaranteeTarget6Count: 2 },
+      },
+      { ...pool, gachaPoolId: 'unrenderable', gachaPoolName: 'Missing Assets' },
+      {
+        ...pool,
+        gachaPoolId: 'classic',
+        gachaPoolName: 'Classic Pool',
+        gachaRuleType: 4,
+      },
+      {
+        ...pool,
+        gachaPoolId: 'missing-token',
+        gachaPoolName: 'Missing Kernel Token',
+        gachaRuleType: 4,
+      },
     ]
     await write(`${excel}/gacha_table.json`, JSON.stringify({
       gachaPoolClient: pools,
@@ -101,7 +147,35 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
     }
     function publishPools(available) {
       return write('public/gacha_table.json', JSON.stringify({
-        gachaPoolClient: available.map(({ gachaPoolId }) => ({ gachaPoolId, gachaPoolDetail })),
+        gachaPoolClient: available.map(({ gachaPoolId }) => {
+          const detailInfo = structuredClone(gachaPoolDetail.detailInfo)
+          if (gachaPoolId === 'LINKAGE_test') {
+            detailInfo.availCharInfo.perAvailList.push({
+              rarityRank: 5,
+              totalPercent: 0,
+              charIdList: ['featured'],
+            })
+            detailInfo.upCharInfo.perCharList.push({
+              rarityRank: 5,
+              count: 1,
+              percent: 1,
+              charIdList: ['featured'],
+            })
+          }
+          if (gachaPoolId === 'missing-token') {
+            detailInfo.availCharInfo.perAvailList.push({
+              rarityRank: 5,
+              totalPercent: 0,
+              charIdList: ['featured'],
+            })
+          }
+          if (gachaPoolId === 'unrenderable')
+            detailInfo.availCharInfo.perAvailList[0].charIdList.push('missing')
+          return {
+            gachaPoolId,
+            gachaPoolDetail: { detailInfo },
+          }
+        }),
       }))
     }
     await publishPools(pools)
@@ -122,6 +196,9 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
           DISCORD_TOKEN: 'test',
           DISCORD_CLIENT_ID: '100000000000000000',
           NUXT_TELEMETRY_DISABLED: '1',
+          EXUBOT_HEADHUNTING_PYTHON: join(app, 'render-fixture'),
+          EXUBOT_HEADHUNTING_ROOT: app,
+          EXUBOT_HEADHUNTING_ASSETS: join(app, 'data/headhunting'),
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       })
@@ -160,8 +237,9 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
     async function pull(name, count, pool) {
       const result = await run(name, pool)
       assert.equal(result.ok, true, result.error ?? log)
-      assert.match(result.response, new RegExp(`已寻访次数：${count}\\n`))
-      assert.match(result.response, /Operator/)
+      assert.match(result.response, new RegExp(`已寻访次数：${count}$`))
+      assert.ok(result.notices.some(text => text.includes('interactive controls')))
+      assert.ok(result.notices.some(text => text.includes('attachments')))
       return result.response
     }
 
@@ -171,11 +249,11 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
     await pull('寻访一次', 1)
     await pull('寻访十次', 11)
 
-    const edited = before.replace(description, 'Edited pull').replace('return `本次寻访', `if (!(pull.executor instanceof WidgetExecutor)) throw new Error('Widget alias changed identity')
-      if (pull.executor.state.gachaTimes !== Infinity) throw new Error('Unlimited pull cap was lost')
+    const edited = before.replace(description, 'Edited pull').replace('return sendRecruitmentPack(id, pack)', `if (WidgetExecutor !== fixtureExecutor()) throw new Error('Widget alias changed identity')
+      if (!pack) return sendRecruitmentPack(id, pack)
       const store = storage('data')
       await store.setItem('proof', 'Edited reply')
-      return \`\${await store.getItem('proof')}\\n本次寻访`)
+      return sendRecruitmentPack(id, { ...pack, poolName: String(await store.getItem('proof')) + '\\n' + pack.poolName })`)
     await writeFile(single, `import { GachaExecutor as WidgetExecutor } from 'prts-widgets/widgets/GachaSimulatorV2/gacha-utils/base'
 import { useStorage as storage } from '#imports'
 ${edited}`)
@@ -184,7 +262,7 @@ ${edited}`)
     assert.match(await pull('寻访一次', 12), /^Edited reply\n/)
     await pull('寻访十次', 22)
 
-    await pull('寻访一次', 1, 'second')
+    await pull('寻访一次', 1, 'Second Pool')
     await pull('寻访十次', 11)
     await pull('other', 1)
     await pull('other', 1, 'expired')
@@ -196,7 +274,7 @@ ${edited}`)
 
     const resumed = await pull('寻访一次', 12)
     assert.match(resumed, /Second Pool/)
-    assert.match(resumed, /Guaranteed Operator/)
+    assert.match(resumed, /寻访一次/)
     await pull('寻访十次', 22)
     await pull('other', 2)
     await pull('寻访一次', 23, 'test')
@@ -210,10 +288,42 @@ ${edited}`)
       assert.equal(saved.guarantee5Avail, 0)
       assert.deepEqual(saved.results, { operator: 21, guaranteed: 1 })
 
+      const packs = (owner, poolId, counter) => db.prepare(`SELECT operators FROM gacha_packs
+        WHERE owner = ? AND pool_id = ? AND counter = ?`).get(owner, poolId, counter)
+      assert.deepEqual(JSON.parse(packs('dashboard-preview-user', 'second', 12).operators).map(op => op.id), ['guaranteed'])
+      const acrossBanners = JSON.parse(packs('dashboard-preview-user', 'second', 1).operators)[0]
+      assert.equal(acrossBanners.copiesBefore, 21)
+      const oldPool = JSON.parse(packs('dashboard-preview-user', 'test', 11).operators)
+      assert.deepEqual(oldPool.map(op => op.copiesBefore), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+      assert.ok(oldPool.every(op => op.rarity === 4 && Number.isInteger(op.seed)))
+
+      // Concurrent deliveries of the same interaction must save one pack and charge one draw.
+      await Promise.all([
+        pull('retry', 1, 'test'),
+        pull('retry', 1, 'test'),
+      ])
+      const receipt = packs('retry-player', 'test', 1)
+      await pull('retry', 1)
+      assert.deepEqual(packs('retry-player', 'test', 1), receipt)
+      assert.equal(JSON.parse(progress.get('retry-player', 'test').state).counter, 1)
+      const mismatch = await run('retry', 'second')
+      assert.equal(mismatch.ok, false)
+      assert.ok(!progress.get('retry-player', 'second'))
+
+      assert.match((await run('寻访一次', 'unrenderable')).response, /未找到/)
+      assert.ok(!progress.get('dashboard-preview-user', 'unrenderable'))
+      assert.match((await run('other', 'missing-token')).response, /未找到/)
+      await pull('other', 1, 'classic')
+      assert.equal(JSON.parse(packs('other-player', 'classic', 1).operators)[0].classic, true)
+      await pull('other', 1, 'LINKAGE_test')
+      await pull('other', 2)
+      assert.equal(JSON.parse(packs('other-player', 'LINKAGE_test', 2).operators)[0].id, 'featured')
+      const rowsBeforeFailure = db.prepare('SELECT count(*) AS n FROM gacha_packs').get().n
       // A failure updating the selected pool must also roll back the draw.
       db.exec(`CREATE TRIGGER fail_selection BEFORE UPDATE ON gacha_users
         BEGIN SELECT RAISE(ABORT, 'injected write failure'); END;`)
       assert.equal((await run('寻访一次', 'second')).ok, false)
+      assert.equal(db.prepare('SELECT count(*) AS n FROM gacha_packs').get().n, rowsBeforeFailure)
       db.exec('DROP TRIGGER fail_selection')
       await pull('寻访一次', 24)
       assert.equal(JSON.parse(progress.get('dashboard-preview-user', 'second').state).counter, 22)
@@ -225,6 +335,37 @@ ${edited}`)
         run('寻访一次'),
       ])
       assert.deepEqual(overlapping.map(r => Number(r.response.match(/已寻访次数：(\d+)/)[1])).sort(), [25, 26])
+
+      // Promote a complete data+art snapshot while this same gateway process is live.
+      const catalog = join(app, 'data/catalog')
+      async function activate(name, nextPools) {
+        const generation = join(catalog, name)
+        await cp(join(app, 'data/headhunting'), generation, { recursive: true })
+        await mkdir(join(generation, 'excel'))
+        await writeFile(join(generation, 'excel/gacha_table.json'), JSON.stringify({ gachaPoolClient: nextPools }))
+        await writeFile(join(generation, 'gacha_table.json'), JSON.stringify({
+          gachaPoolClient: nextPools.map(client => ({ gachaPoolId: client.gachaPoolId, gachaPoolDetail })),
+        }))
+        await symlink(name, join(catalog, 'next'))
+        await rename(join(catalog, 'next'), join(catalog, 'current'))
+      }
+      const first = { ...pool, gachaPoolId: 'cn1', gachaPoolName: 'First CN Pool' }
+      const newer = {
+        ...pool,
+        gachaPoolId: 'cn2',
+        gachaPoolName: 'New CN Pool',
+        openTime: 1,
+      }
+      const preload = { ...pool, gachaPoolId: 'future', openTime: Math.floor(Date.now() / 1000) + 86400 }
+      await mkdir(catalog)
+      await activate('first', [first])
+      assert.match(await pull('other', 1, 'cn1'), /First CN Pool/)
+      assert.match((await run('other', 'cn2')).response, /未找到/)
+      await activate('second', [first, newer, preload])
+      assert.match(await pull('other', 1, 'cn2'), /New CN Pool/)
+      assert.match(await pull('other', 2), /New CN Pool/)
+      assert.match((await run('other', 'future')).response, /未找到/)
+      assert.match(await pull('other', 2, 'cn1'), /First CN Pool/)
     }
     finally {
       db.close()

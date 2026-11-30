@@ -9,3 +9,6 @@ dist
 public/assets/fonts
 data/*
 !data/ArknightsGameResource
+
+.venv-cn/
+__pycache__/
