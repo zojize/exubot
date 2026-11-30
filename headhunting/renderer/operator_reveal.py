@@ -324,7 +324,7 @@ def color_exposure(frame, rarity, index):
 
 
 def render_frame(
-    operator_id, elapsed_seconds, *, first_hire=True, seed=0, copies_before=None, lineup=False
+    operator_id, elapsed_seconds, *, first_hire=True, seed=0, copies_before=None, lineup=False, classic=False
 ):
     if operator_id not in OPERATORS:
         raise ValueError(f"Unknown operator: {operator_id}")
@@ -356,7 +356,7 @@ def render_frame(
     im = color_exposure(im, rank, round(since * FPS))
     titleplate(im, operator_id, since, copies)
     subtitle(im, operator_id, since)
-    recruitment_awards.draw_awards(im, operator_id, OPERATORS[operator_id], copies, since)
+    recruitment_awards.draw_awards(im, operator_id, OPERATORS[operator_id], copies, since, classic=classic)
     return im
 
 
@@ -372,7 +372,7 @@ def entrance_frame(rank, frame):
 
 
 def render_video(
-    operator_id, destination, *, first_hire=True, seed=0, copies_before=None, lineup=False, fps=FPS
+    operator_id, destination, *, first_hire=True, seed=0, copies_before=None, lineup=False, classic=False, fps=FPS
 ):
     """Encode a new draw to destination. Concurrent encodes never expose partial videos."""
     if fps <= 0 or FPS % fps:
@@ -407,6 +407,7 @@ def render_video(
                         first_hire=first_hire,
                         seed=seed,
                         copies_before=copies_before,
+                        classic=classic,
                     )
                     proc.stdin.write(im.tobytes())
             finally:

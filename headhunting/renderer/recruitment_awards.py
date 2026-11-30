@@ -84,7 +84,11 @@ def item_row(icon_file, caption, count, first):
     else:
         mask = glyphs(f"+{count}", 14 if count < 10 else 21, 10, 700)
         ink(row, mask, (110-mask.width, 28), "white")
-    if icon_file in ("distinction.png", "qualification.png"):
+    if icon_file == "kernel/certificate.png":
+        text = glyphs("通用凭证", 35, 8)
+        box_width = 48
+        text_xy = (60, 40)
+    elif icon_file in ("distinction.png", "qualification.png"):
         text = art("name-gold.png" if icon_file == "distinction.png" else "name-green.png")
         box_width = 48
         text_xy = (60, 40)
@@ -100,7 +104,7 @@ def item_row(icon_file, caption, count, first):
     return row
 
 
-def draw_awards(im, operator_id, op, copies_before, since_color):
+def draw_awards(im, operator_id, op, copies_before, since_color, *, classic=False):
     """Draw the complete overlay last. since_color is zero on the first frame following the white plateau."""
     rarity = op["rarity"]
     track = {3: REPEAT_THREE, 4: REPEAT_FOUR, 5: REPEAT_FIVE}.get(rarity, FIRST_SIX) if copies_before else FIRST_SIX
@@ -108,7 +112,10 @@ def draw_awards(im, operator_id, op, copies_before, since_color):
     if not alpha:
         return
     first = copies_before == 0
-    if first:
+    if classic:
+        amount = 10 if first else {3: 1, 4: 5, 5: 50, 6: 100}[rarity]
+        certificate = "kernel/certificate.png"
+    elif first:
         amount, certificate = 1, "distinction.png"
     else:
         amounts = {3: (5,5), 4: (30,30), 5: (5,8), 6: (10,15)}
@@ -116,8 +123,11 @@ def draw_awards(im, operator_id, op, copies_before, since_color):
         certificate = "qualification.png" if rarity < 5 else "distinction.png"
     rows = [item_row(certificate, "", amount, first)]
     token = operator_id + ".png"
-    if not first and (ART / token).is_file():
-        rows.append(item_row(token, op["name"] + "的信物", 1, False))
+    if classic:
+        token = "kernel/" + token
+    if not first:
+        caption = op["name"] + ("的中坚信物" if classic else "的信物")
+        rows.append(item_row(token, caption, 1, False))
     for index, layer in enumerate(rows):
         mask = layer.getchannel("A")
         if alpha < 1:

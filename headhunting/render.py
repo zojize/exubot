@@ -27,7 +27,8 @@ def render(operators, stage, index, output):
     def reveal(i, path):
         op = operators[i]
         render_video(op["id"], path, first_hire=op["copiesBefore"] == 0,
-                     copies_before=op["copiesBefore"], seed=op["seed"], lineup=ten, fps=GIF_FPS)
+                     copies_before=op["copiesBefore"], seed=op["seed"], lineup=ten,
+                     classic=op.get("classic", False), fps=GIF_FPS)
 
     work = output.parent
     if stage == "open":

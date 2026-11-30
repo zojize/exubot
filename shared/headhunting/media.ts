@@ -27,7 +27,7 @@ function releaseRoot() {
 }
 
 const root = releaseRoot()
-const assets = resolve(process.env.EXUBOT_HEADHUNTING_ASSETS || join(root, 'data/headhunting'))
+export const headhuntingAssets = resolve(process.env.EXUBOT_HEADHUNTING_ASSETS || join(root, 'data/headhunting'))
 const worker = join(root, 'headhunting')
 const managedPython = join(worker, 'python3')
 const python = process.env.EXUBOT_HEADHUNTING_PYTHON || (existsSync(managedPython)
@@ -38,7 +38,7 @@ export function dropMedia(operators: readonly HeadhuntingOperator[]): Promise<Bu
   const tier = Math.max(...operators.map(op => op.rarity))
   if (![3, 4, 5, 6].includes(tier))
     throw new RangeError('Unknown headhunting rarity')
-  return readFile(join(assets, 'bag', `drop-${tier}.gif`))
+  return readFile(join(headhuntingAssets, 'bag', `drop-${tier}.gif`))
 }
 
 async function render(operators: readonly HeadhuntingOperator[], stage: MediaStage, index: number) {
@@ -53,7 +53,7 @@ async function render(operators: readonly HeadhuntingOperator[], stage: MediaSta
       spec,
     ], {
       timeout: 90_000,
-      env: { ...process.env, EXUBOT_HEADHUNTING_ASSETS: assets, PYTHONDONTWRITEBYTECODE: '1' },
+      env: { ...process.env, EXUBOT_HEADHUNTING_ASSETS: headhuntingAssets, PYTHONDONTWRITEBYTECODE: '1' },
     })
     const file = await readFile(movie)
     if (!file.length || file.length > limit)

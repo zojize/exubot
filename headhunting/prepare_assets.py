@@ -4,10 +4,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
 
+from banner_assets import GAME_DATA, prepare_banners
 from gif import encode_gif
 
 
-def pack(source, output):
+def pack(source, output, game_data=GAME_DATA, snapshot=None):
     for file in ("operators.json", "positions.json"):
         (output / "renderer").mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source / "renderer" / file, output / "renderer" / file)
@@ -29,11 +30,14 @@ def pack(source, output):
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(tier, range(3, 7)))
+    prepare_banners(output, game_data, snapshot)
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("prototype", type=Path)
     cli.add_argument("destination", type=Path)
+    cli.add_argument('--game-data', type=Path, default=GAME_DATA, help='CN gamedata/excel directory')
+    cli.add_argument('--pool-table', type=Path, help='Use a saved Weedy server pool table')
     args = cli.parse_args()
-    pack(args.prototype, args.destination)
+    pack(args.prototype, args.destination, args.game_data, args.pool_table)

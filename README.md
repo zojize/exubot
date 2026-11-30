@@ -15,21 +15,22 @@ pnpm test
 
 Set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID` in `.env` to connect the bot to Discord, then run `pnpm dev`. For production, run `pnpm build`, set the same variables in the service environment, and run `pnpm start` from the project directory.
 
-The gacha commands use the game data submodule and download pool metadata from Weedy. Keep `data/gacha.sqlite` on a persistent writable disk to retain each player’s pulls, pity, and last selected pool across restarts. The dice command uses Chrome, ffmpeg, and the online dice renderer. The task and screenshot commands need a connected MAA worker and a writable `data/` directory.
+The dice command uses Chrome, ffmpeg, and the online dice renderer. The task and screenshot commands need a connected MAA worker and a writable `data/` directory.
 
 The Docker image includes the game tables, Chromium, ffmpeg, Python, and Pillow. Mount a writable `/app/data` for gacha progress, tasks, and screenshots. If mounting the entire directory, include the game data submodule and headhunting media in the mount. To use dice in Docker, run with `--init` and configure the [Chromium sandbox capability](https://pptr.dev/guides/docker).
 
 ### Headhunting animation
 
-`/测试寻访动画` uses the renderer in `headhunting/` and a private media bundle in `data/headhunting/`. Use the optional `次数` field to choose `寻访十次`. Press `开包` to play the opening GIF. On a ten-pull, press `→` to reveal the next operator or `SKIP` to show the full lineup. Only the person who started the pull can use the buttons. Keep `data/headhunting.sqlite` on the persistent volume to retain animation packs and their pull history.
+Use `/寻访一次` for a single pull or `/寻访十次` for ten. Search `寻访卡池` by banner name, ID, or featured operator. Leave it blank to use your last selection. The reply shows the banner and your pull count for it. Press `开包` to open the bag. On a ten-pull, press `→` for the next operator or `SKIP` for the full lineup. Only the player who drew the pack can use its buttons. Persist `data/gacha.sqlite` and `data/headhunting.sqlite` to keep pull history and interactive replies across restarts.
 
-Install Python 3 with Pillow (FreeType and WebP support) and FFmpeg with libx264. To prepare the bundle from a local copy of the headhunting prototype:
+Install Python 3 with Pillow (FreeType and WebP support) and FFmpeg with libx264. Prepare the private media bundle from the headhunting prototype and verify it against the installed game data:
 
 ```sh
 python3 headhunting/prepare_assets.py /path/to/headhunting-prototype data/headhunting
+python3 headhunting/verify_assets.py
 ```
 
-Deploy `headhunting/` and `data/headhunting/` beside `.output/`. For Docker, mount the bundle read-only at `/app/data/headhunting`. Use `EXUBOT_HEADHUNTING_ASSETS` for a different bundle location and `EXUBOT_HEADHUNTING_PYTHON` for a specific Python interpreter.
+The bundle includes an offline banner list. The bot refreshes draw tables from Weedy and offers banners supported by the installed artwork. Deploy `headhunting/` and `data/headhunting/` beside `.output/`. For Docker, mount the bundle read-only at `/app/data/headhunting`. Use `EXUBOT_HEADHUNTING_ASSETS` for a different bundle location and `EXUBOT_HEADHUNTING_PYTHON` for a specific Python interpreter.
 
 ## Acknowledgement
 

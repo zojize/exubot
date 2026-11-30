@@ -1,0 +1,32 @@
+import type { pullGacha } from '../../utils/gacha'
+import { dropMedia, pullMedia } from '../../../shared/headhunting/media'
+import { packButtons } from './controls'
+
+export function packCaption(poolName: string, count: number, counter?: number) {
+  const heading = `${poolName} · ${count === 1
+    ? '寻访一次'
+    : '寻访十次'}`
+  return counter === undefined
+    ? heading
+    : `${heading}\n已寻访次数：${counter}`
+}
+
+export async function sendRecruitmentPack(id: string, pack: Awaited<ReturnType<typeof pullGacha>>) {
+  if (!pack)
+    return '未找到指定的寻访卡池，请检查卡池名称是否正确。'
+  const { operators, poolName, counter } = pack
+  if (!operators.length)
+    return '寻访卡池剩余抽取次数已耗尽'
+
+  pullMedia.warm(id, operators)
+  try {
+    return await reply.file({ attachment: await dropMedia(operators), name: 'headhunting-drop.gif' })
+      .send(packCaption(poolName, operators.length, counter), {
+        components: packButtons(id, 'drop', operators.length),
+      })
+  }
+  catch (error) {
+    pullMedia.release(id)
+    throw error
+  }
+}

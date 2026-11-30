@@ -1,8 +1,9 @@
 import type { ButtonInteraction, Message } from 'discord.js'
 import { performance } from 'node:perf_hooks'
 import { ComponentType, MessageFlags } from 'discord.js'
+import { packCaption } from '../../server/services/headhunting/command'
 import { advancePack, packButtons, readPackButton } from '../../server/services/headhunting/controls'
-import { activePackEdits, animationBanner, clearPackEdit, findPack, lockPackEdit, recordPackEdit } from '../../server/services/headhunting/packs'
+import { activePackEdits, clearPackEdit, findPack, lockPackEdit, recordPackEdit } from '../../server/services/headhunting/packs'
 import { readCharacters } from '../../server/utils/gacha'
 import { pullMedia } from '../../shared/headhunting/media'
 import { recoverPackEdits } from './recoverHeadhunting'
@@ -73,14 +74,14 @@ async function pressButton(click: ButtonInteraction) {
     }
     const media = await pending
     const fetched = performance.now()
-    let content = `${animationBanner} · 寻访十次`
+    let content = packCaption(pack.poolName, operators.length, pack.counter)
     if (finished || typeof next === 'number') {
       const characters = readCharacters()
       const shown = finished
         ? operators
         : [operators[next as number]!]
       const names = shown.map(op => `${characters[op.id]?.name ?? op.id}（${op.rarity}星）`).join('、')
-      content = `${finished
+      content += `\n${finished
         ? '寻访结果'
         : `第 ${Number(next) + 1} 位 / 共 10 位`} · ${names}`
     }
