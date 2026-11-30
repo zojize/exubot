@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { packButtons } from '../../server/services/headhunting/controls'
 import { animationBanner, drawPack } from '../../server/services/headhunting/packs'
-import { dropMedia } from '../../shared/headhunting/media'
+import { dropMedia, pullMedia } from '../../shared/headhunting/media'
 
 /**
  * @name 测试寻访动画
@@ -23,10 +23,17 @@ export default defineSlashCommand(async (count?: string) => {
   const interaction = useInteraction()!
   const id = interaction.id ?? randomUUID()
   const operators = drawPack(id, interaction.user.id, size)
-  return reply.file({ attachment: await dropMedia(operators), name: 'headhunting-drop.gif' })
-    .send(`${animationBanner} · ${size === 1
-      ? '寻访一次'
-      : '寻访十次'}`, {
-      components: packButtons(id, 'drop', size),
-    })
+  pullMedia.warm(id, operators)
+  try {
+    return await reply.file({ attachment: await dropMedia(operators), name: 'headhunting-drop.gif' })
+      .send(`${animationBanner} · ${size === 1
+        ? '寻访一次'
+        : '寻访十次'}`, {
+        components: packButtons(id, 'drop', size),
+      })
+  }
+  catch (error) {
+    pullMedia.release(id)
+    throw error
+  }
 })

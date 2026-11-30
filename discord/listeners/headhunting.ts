@@ -1,9 +1,10 @@
 import type { ButtonInteraction } from 'discord.js'
+import { performance } from 'node:perf_hooks'
 import { ComponentType, MessageFlags } from 'discord.js'
 import { advancePack, packButtons, readPackButton } from '../../server/services/headhunting/controls'
 import { animationBanner, findPack } from '../../server/services/headhunting/packs'
 import { readCharacters } from '../../server/utils/gacha'
-import { renderPullMedia } from '../../shared/headhunting/media'
+import { pullMedia } from '../../shared/headhunting/media'
 
 const editing = new Set<string>()
 
@@ -13,6 +14,7 @@ async function pressButton(click: ButtonInteraction) {
     return
 
   // A fresh component token can edit the original message even after the slash token expires.
+  const received = performance.now()
   await click.deferUpdate()
   const pack = findPack(button.id)
   if (!pack || pack.owner !== click.user.id) {
@@ -40,9 +42,17 @@ async function pressButton(click: ButtonInteraction) {
     const stage = typeof next === 'number'
       ? 'operator'
       : next
-    const media = await renderPullMedia(operators, stage, typeof next === 'number'
+    const beforeMedia = performance.now()
+    const pending = pullMedia.get(button.id, operators, stage, typeof next === 'number'
       ? next
       : 0)
+    if (!finished) {
+      pullMedia.warm(button.id, operators, typeof next === 'number'
+        ? next + 1
+        : 0)
+    }
+    const media = await pending
+    const fetched = performance.now()
     let content = `${animationBanner} · 寻访十次`
     if (finished || typeof next === 'number') {
       const characters = readCharacters()
@@ -59,14 +69,29 @@ async function pressButton(click: ButtonInteraction) {
       : typeof next === 'number'
         ? next + 1
         : 'open'
+    const editingAt = performance.now()
     await click.editReply({
       content,
       attachments: [],
       files: [
-        { attachment: media, name: `headhunting-${name}.mp4` },
+        { attachment: media.file, name: `headhunting-${name}.gif` },
       ],
       components: packButtons(button.id, next, operators.length),
     })
+    if (finished)
+      pullMedia.release(button.id)
+    const edited = performance.now()
+    // eslint-disable-next-line no-console -- Separate renderer wait from Discord upload latency in production.
+    console.info('Headhunting GIF edited', JSON.stringify({
+      pack: button.id,
+      view: next,
+      source: media.source,
+      renderMs: media.renderMs,
+      waitMs: Math.round(fetched - beforeMedia),
+      editMs: Math.round(edited - editingAt),
+      totalMs: Math.round(edited - received),
+      bytes: media.file.length,
+    }))
   }
   catch (error) {
     const detail = error instanceof Error

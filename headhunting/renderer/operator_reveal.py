@@ -372,9 +372,11 @@ def entrance_frame(rank, frame):
 
 
 def render_video(
-    operator_id, destination, *, first_hire=True, seed=0, copies_before=None, lineup=False
+    operator_id, destination, *, first_hire=True, seed=0, copies_before=None, lineup=False, fps=FPS
 ):
     """Encode a new draw to destination. Concurrent encodes never expose partial videos."""
+    if fps <= 0 or FPS % fps:
+        raise ValueError("Reveal frame rate must divide the source frame rate")
     dest = Path(destination)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f".{dest.name}.{uuid.uuid4().hex}.mp4")
@@ -387,9 +389,9 @@ def render_video(
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
         "-i", str(ASSETS / "entrances" / f"{rarity}.mp4"),
         "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "640x360",
-        "-framerate", str(FPS), "-i", "pipe:0",
+        "-framerate", str(fps), "-i", "pipe:0",
         "-filter_complex",
-        f"[0:v]{lead}setsar=1[entry];[1:v]scale=out_color_matrix=bt709:out_range=tv,"
+        f"[0:v]{lead}fps={fps},setsar=1[entry];[1:v]scale=out_color_matrix=bt709:out_range=tv,"
         "format=yuv420p,setsar=1[color];[entry][color]concat=n=2:v=1:a=0",
         "-an", "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "17",
         "-g", str(FPS // 2), "-pix_fmt", "yuv420p", "-colorspace", "bt709",
@@ -398,7 +400,7 @@ def render_video(
     try:
         with subprocess.Popen(cmd, stdin=subprocess.PIPE) as proc:
             try:
-                for n in range(first_color, frames):
+                for n in range(first_color, frames, FPS // fps):
                     im = render_frame(
                         operator_id,
                         n / FPS,

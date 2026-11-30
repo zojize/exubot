@@ -3,7 +3,8 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
-import subprocess
+
+from gif import encode_gif
 
 
 def pack(source, output):
@@ -23,12 +24,8 @@ def pack(source, output):
             ext = "mp4" if name in ("single", "prefix") else "png"
             filename = f"{name}-{rarity}.{ext}"
             shutil.copyfile(source / "bag" / filename, output / "bag" / filename)
-        # A finite GIF can autoplay inline in Discord and finish on the closed bag.
-        filt = ("fps=30,split[a][b];[a]palettegen=stats_mode=diff[p];"
-                "[b][p]paletteuse=dither=bayer:bayer_scale=3")
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-nostdin", "-y", "-i",
-                        str(source / "bag" / f"drop-{rarity}.mp4"), "-filter_complex", filt,
-                        "-loop", "-1", str(output / "bag" / f"drop-{rarity}.gif")], check=True)
+        encode_gif([source / "bag" / f"drop-{rarity}.mp4"],
+                   output / "bag" / f"drop-{rarity}.gif", 448, fps=24)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(tier, range(3, 7)))

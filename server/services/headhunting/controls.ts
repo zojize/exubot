@@ -12,13 +12,8 @@ function controls(view: PackView, count: number): { action: PackAction, label: s
   }
   if (count === 10 && (view === 'open' || (typeof view === 'number' && view >= 0 && view < 9))) {
     return [
-      {
-        action: 'next',
-        label: view === 'open'
-          ? '逐一查看'
-          : '下一位',
-      },
-      { action: 'skip', label: '跳至寻访结果' },
+      { action: 'next', label: '→' },
+      { action: 'skip', label: 'SKIP' },
     ]
   }
   return []

@@ -21,7 +21,7 @@ The Docker image includes the game tables, Chromium, ffmpeg, Python, and Pillow.
 
 ### Headhunting animation
 
-`/测试寻访动画` uses the renderer in `headhunting/` and a private media bundle in `data/headhunting/`. Use the optional `次数` field to choose `寻访十次`. After `开包`, the person who started the pull can reveal each operator or skip to the full lineup. Keep `data/headhunting.sqlite` on the persistent volume to retain animation packs and their pull history.
+`/测试寻访动画` uses the renderer in `headhunting/` and a private media bundle in `data/headhunting/`. Use the optional `次数` field to choose `寻访十次`. Press `开包` to play the opening GIF. On a ten-pull, press `→` to reveal the next operator or `SKIP` to show the full lineup. Only the person who started the pull can use the buttons. Keep `data/headhunting.sqlite` on the persistent volume to retain animation packs and their pull history.
 
 Install Python 3 with Pillow (FreeType and WebP support) and FFmpeg with libx264. To prepare the bundle from a local copy of the headhunting prototype:
 

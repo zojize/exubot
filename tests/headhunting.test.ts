@@ -18,10 +18,8 @@ test('ten-pull steps cover each result once and skip is available at every inter
   const ids = new Set<string>()
   for (let index = 0; index < 10; index++) {
     const [next, skip] = packButtons(id, view, 10)[0]!.components
-    assert.equal(next!.label, index === 0
-      ? '逐一查看'
-      : '下一位')
-    assert.equal(skip!.label, '跳至寻访结果')
+    assert.equal(next!.label, '→')
+    assert.equal(skip!.label, 'SKIP')
     for (const component of [next!, skip!]) {
       assert.equal(ids.has(component.custom_id), false)
       ids.add(component.custom_id)
