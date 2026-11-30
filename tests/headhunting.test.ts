@@ -36,3 +36,22 @@ test('ten-pull steps cover each result once and skip is available at every inter
   assert.equal(advancePack(9, 'next', 10), undefined)
   assert.equal(readPackButton('another:button'), undefined)
 })
+
+test('the waiting row disables every control and identifies the requested action', () => {
+  const waiting = (view: 'drop' | 'open', action: 'open' | 'next' | 'skip') =>
+    packButtons('7', view, 10, action)[0]!.components
+
+  assert.deepEqual(waiting('drop', 'open').map(button => button.label), ['开包中…'])
+  assert.deepEqual(waiting('open', 'next').map(button => button.label), ['载入中…', 'SKIP'])
+  assert.deepEqual(waiting('open', 'skip').map(button => button.label), ['→', '载入中…'])
+  for (const action of ['open', 'next', 'skip'] as const) {
+    const view = action === 'open'
+      ? 'drop'
+      : 'open'
+    const before = packButtons('7', view, 10)[0]!.components
+    const busy = waiting(view, action)
+    assert.deepEqual(busy.map(b => b.custom_id), before.map(b => b.custom_id))
+    assert.ok(busy.every(b => b.disabled))
+    assert.ok(before.every(b => !b.disabled))
+  }
+})

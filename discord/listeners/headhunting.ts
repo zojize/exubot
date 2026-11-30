@@ -1,12 +1,22 @@
-import type { ButtonInteraction } from 'discord.js'
+import type { ButtonInteraction, Message } from 'discord.js'
 import { performance } from 'node:perf_hooks'
 import { ComponentType, MessageFlags } from 'discord.js'
 import { advancePack, packButtons, readPackButton } from '../../server/services/headhunting/controls'
-import { animationBanner, findPack } from '../../server/services/headhunting/packs'
+import { activePackEdits, animationBanner, clearPackEdit, findPack, lockPackEdit, recordPackEdit } from '../../server/services/headhunting/packs'
 import { readCharacters } from '../../server/utils/gacha'
 import { pullMedia } from '../../shared/headhunting/media'
+import { recoverPackEdits } from './recoverHeadhunting'
 
-const editing = new Set<string>()
+function matchingButton(message: Message, customId: string) {
+  for (const row of message.components) {
+    if (row.type === ComponentType.ActionRow) {
+      for (const component of row.components) {
+        if (component.type === ComponentType.Button && component.customId === customId)
+          return component
+      }
+    }
+  }
+}
 
 async function pressButton(click: ButtonInteraction) {
   const button = readPackButton(click.customId)
@@ -25,19 +35,29 @@ async function pressButton(click: ButtonInteraction) {
     return
   }
   const next = advancePack(button.view, button.action, pack.operators.length)
-  if (next === undefined || next === 'drop' || editing.has(click.message.id))
+  if (next === undefined || next === 'drop')
     return
 
-  editing.add(click.message.id)
+  const messageId = click.message.id
+  // A new button can be clicked before the HTTP edit that enabled it has returned.
+  while (activePackEdits.has(messageId))
+    await activePackEdits.get(messageId)
+  const unlock = lockPackEdit(messageId)
+  let recorded = false
+  let needsRecovery = false
+  const operators = pack.operators
   try {
-    // Each row identifies its exact position in the pack. Ignore clicks delivered after it changed.
-    const message = await click.fetchReply()
-    const current = message.components.some(row => row.type === ComponentType.ActionRow
-      && row.components.some(component => component.type === ComponentType.Button && component.customId === click.customId))
-    if (!current)
+    const current = matchingButton(await click.fetchReply(), click.customId)
+    if (!current || current.disabled)
       return
 
-    const operators = pack.operators
+    recordPackEdit(click.channelId, messageId, click.customId)
+    recorded = true
+    // Keep the current caption and attachment in place while the next GIF is prepared and uploaded.
+    await click.editReply({
+      components: packButtons(button.id, button.view, operators.length, button.action),
+    })
+    const busyMs = Math.round(performance.now() - received)
     const finished = next === 'summary' || (next === 'open' && operators.length === 1) || next === 9
     const stage = typeof next === 'number'
       ? 'operator'
@@ -62,7 +82,7 @@ async function pressButton(click: ButtonInteraction) {
       const names = shown.map(op => `${characters[op.id]?.name ?? op.id}（${op.rarity}星）`).join('、')
       content = `${finished
         ? '寻访结果'
-        : `第 ${Number(next) + 1} 位 / 共 10 位`} · ||${names}||`
+        : `第 ${Number(next) + 1} 位 / 共 10 位`} · ${names}`
     }
     const name = next === 'summary'
       ? 'results'
@@ -78,6 +98,8 @@ async function pressButton(click: ButtonInteraction) {
       ],
       components: packButtons(button.id, next, operators.length),
     })
+    clearPackEdit(messageId, click.customId)
+    recorded = false
     if (finished)
       pullMedia.release(button.id)
     const edited = performance.now()
@@ -86,6 +108,7 @@ async function pressButton(click: ButtonInteraction) {
       pack: button.id,
       view: next,
       source: media.source,
+      busyMs,
       renderMs: media.renderMs,
       waitMs: Math.round(fetched - beforeMedia),
       editMs: Math.round(edited - editingAt),
@@ -98,10 +121,29 @@ async function pressButton(click: ButtonInteraction) {
       ? error.message
       : 'Unknown error'
     console.error('Headhunting message update failed:', detail)
+    if (recorded) {
+      try {
+        const current = matchingButton(await click.fetchReply(), click.customId)
+        if (current?.disabled) {
+          await click.editReply({
+            components: packButtons(button.id, button.view, operators.length),
+          })
+        }
+        clearPackEdit(messageId, click.customId)
+        // The attachment edit can succeed at Discord even if the HTTP response is lost.
+        if (!current)
+          return
+      }
+      catch {
+        needsRecovery = true
+      }
+    }
     await click.followUp({ content: '寻访动画未能更新，请重试。', flags: MessageFlags.Ephemeral })
   }
   finally {
-    editing.delete(click.message.id)
+    unlock()
+    if (needsRecovery)
+      void recoverPackEdits(click.client)
   }
 }
 

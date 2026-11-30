@@ -19,14 +19,19 @@ function controls(view: PackView, count: number): { action: PackAction, label: s
   return []
 }
 
-export function packButtons(id: string, view: PackView, count: number): APIActionRowComponent<APIButtonComponentWithCustomId>[] {
+export function packButtons(id: string, view: PackView, count: number, pending?: PackAction): APIActionRowComponent<APIButtonComponentWithCustomId>[] {
   const buttons = controls(view, count).map(({ action, label }): APIButtonComponentWithCustomId => ({
     type: ComponentType.Button,
     style: action === 'skip'
       ? ButtonStyle.Secondary
       : ButtonStyle.Primary,
     custom_id: `hh1:${id}:${view}:${action}`,
-    label,
+    label: action === pending
+      ? action === 'open'
+        ? '开包中…'
+        : '载入中…'
+      : label,
+    disabled: pending !== undefined,
   }))
   return buttons.length
     ? [
