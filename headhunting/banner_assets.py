@@ -6,8 +6,6 @@ import json
 from pathlib import Path
 from urllib.request import urlopen
 
-from PIL import Image
-
 POOL_URL = 'https://weedy.prts.wiki/gacha_table.json'
 # Transparent game sprites, before the inventory screen adds its rarity frame.
 ASSET_REVISION = '727b9742c9f09db96e5365edfda5188752a8ab5e'
@@ -72,6 +70,8 @@ def write_provenance(output, snapshot):
 
 
 def prepare_banners(output, game_data, snapshot_file=None):
+    from PIL import Image
+
     if snapshot_file:
         snapshot = snapshot_file.read_bytes()
     else:

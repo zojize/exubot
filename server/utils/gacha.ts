@@ -9,21 +9,17 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { WEEDY_ENDPOINT } from 'prts-widgets/utils/consts'
 import { GachaExecutor } from 'prts-widgets/widgets/GachaSimulatorV2/gacha-utils/base'
 import { GachaRuleType } from 'prts-widgets/widgets/GachaSimulatorV2/gamedata-types'
-import { headhuntingAssets } from '../../shared/headhunting/media'
+import { currentCatalogDirectory, headhuntingAssets } from '../../shared/headhunting/media'
 
-let characters: Record<string, { name: string }> | undefined
-export function readCharacters(): Record<string, { name: string }> {
-  if (characters)
-    return characters
-  const data = fs.readFileSync('data/ArknightsGameResource/gamedata/excel/character_table.json', 'utf-8')
-  const json = JSON.parse(data)
-  characters = Object.fromEntries(
-    Object.entries(json).map(([charId, char]) => [
-      charId,
-      { name: (char as { name: string }).name },
-    ]),
-  )
-  return characters
+type CharacterNames = Record<string, { name: string }>
+const bundledExcel = 'data/ArknightsGameResource/gamedata/excel'
+let bundledCharacters: CharacterNames | undefined
+
+export function readCharacters(): CharacterNames {
+  const catalog = activeCatalog()
+  if (catalog)
+    return catalog.characters
+  return bundledCharacters ??= JSON.parse(fs.readFileSync(join(bundledExcel, 'character_table.json'), 'utf8'))
 }
 
 let database: DatabaseSync | undefined
@@ -61,19 +57,43 @@ let checkedSnapshot = false
 let refreshAfter = 0
 const cacheDuration = 24 * 60 * 60 * 1000
 
-let rendererRoster: Record<string, { rarity: number }> | undefined
-let kernelTokens: Set<string> | undefined
+interface Catalog {
+  clients: ClientPool[]
+  tables: ServerTable
+}
+let managed: (Catalog & { directory: string, characters: CharacterNames }) | undefined
+let bundledClients: ClientPool[] | undefined
 
-function supportedTables(data: GachaDBServer) {
-  const roster = rendererRoster ??= JSON.parse(fs.readFileSync(join(headhuntingAssets, 'renderer/operators.json'), 'utf8')) as Record<string, { rarity: number }>
-  if (!kernelTokens) {
-    const path = join(headhuntingAssets, 'renderer/assets/award/kernel')
-    kernelTokens = new Set(fs.existsSync(path)
-      ? fs.readdirSync(path)
-      : [])
+function activeCatalog() {
+  const directory = currentCatalogDirectory()
+  if (!directory)
+    return
+  if (managed?.directory !== directory) {
+    const clients = readClientPools(join(directory, 'excel'))
+    const snapshot = JSON.parse(fs.readFileSync(join(directory, 'gacha_table.json'), 'utf8'))
+    const tables = supportedTables(snapshot, clients, directory)
+    const characters: CharacterNames = JSON.parse(fs.readFileSync(join(directory, 'renderer/operators.json'), 'utf8'))
+    managed = {
+      directory,
+      clients,
+      tables,
+      characters,
+    }
   }
-  const tokens = kernelTokens
-  const clients = new Map(getClientPools().map(pool => [pool.gachaPoolId, pool]))
+  return managed
+}
+
+function legacyClients() {
+  return bundledClients ??= readClientPools(bundledExcel)
+}
+
+function supportedTables(data: GachaDBServer, clientPools: ClientPool[], assets: string) {
+  const roster = JSON.parse(fs.readFileSync(join(assets, 'renderer/operators.json'), 'utf8')) as Record<string, { rarity: number }>
+  const path = join(assets, 'renderer/assets/award/kernel')
+  const tokens = new Set(fs.existsSync(path)
+    ? fs.readdirSync(path)
+    : [])
+  const clients = new Map(clientPools.map(pool => [pool.gachaPoolId, pool]))
   const pools = data.gachaPoolClient.filter((pool) => {
     const client = clients.get(pool.gachaPoolId)
     if (!client)
@@ -103,7 +123,7 @@ async function refreshServerTable() {
   })
   if (!response.ok)
     throw new Error(`Could not load gacha pools (HTTP ${response.status})`)
-  const updated = supportedTables(await response.json())
+  const updated = supportedTables(await response.json(), legacyClients(), headhuntingAssets())
   serverTable = updated
   refreshAfter = Date.now() + cacheDuration
   return updated
@@ -111,9 +131,9 @@ async function refreshServerTable() {
 
 async function getServerTable() {
   if (!checkedSnapshot) {
-    const snapshot = join(headhuntingAssets, 'gacha_table.json')
+    const snapshot = join(headhuntingAssets(), 'gacha_table.json')
     if (fs.existsSync(snapshot))
-      serverTable = supportedTables(JSON.parse(fs.readFileSync(snapshot, 'utf8')))
+      serverTable = supportedTables(JSON.parse(fs.readFileSync(snapshot, 'utf8')), legacyClients(), headhuntingAssets())
     checkedSnapshot = true
   }
   if (serverTable && Date.now() < refreshAfter)
@@ -155,13 +175,8 @@ function isClassicPool(pool: ClientPool) {
   ].includes(pool.gachaRuleType)
 }
 
-let clientPools: ClientPool[] | undefined
-
-function getClientPools() {
-  if (clientPools)
-    return clientPools
-
-  const data = fs.readFileSync('data/ArknightsGameResource/gamedata/excel/gacha_table.json', 'utf-8')
+function readClientPools(excel: string) {
+  const data = fs.readFileSync(join(excel, 'gacha_table.json'), 'utf8')
   const { gachaPoolClient }: { gachaPoolClient: ClientPool[] } = JSON.parse(data)
   const nameCounts = new Map<string, number>()
   for (const pool of gachaPoolClient) {
@@ -196,8 +211,7 @@ function getClientPools() {
     if (datedNames.get(pool.gachaPoolName)! > 1)
       pool.gachaPoolName += `（${pool.gachaPoolId}）`
   }
-  clientPools = gachaPoolClient.sort((a, b) => b.openTime - a.openTime)
-  return clientPools
+  return gachaPoolClient.sort((a, b) => b.openTime - a.openTime)
 }
 
 interface GachaPack {
@@ -228,8 +242,10 @@ function repeatPack(id: string, owner: string, poolId: string | undefined, count
   return pack
 }
 
-function selectPool(db: DatabaseSync, tables: ServerTable, userId: string, requested?: string) {
-  const pools = getClientPools()
+function selectPool(db: DatabaseSync, catalog: Catalog, userId: string, requested?: string) {
+  const tables = catalog.tables
+  const now = Date.now() / 1000
+  const pools = catalog.clients.filter(pool => pool.openTime <= now)
   if (requested !== undefined) {
     const byId = pools.find(pool => pool.gachaPoolId === requested)
     if (byId)
@@ -266,12 +282,12 @@ function restoreState(executor: GachaExecutor, serialized: string) {
   }
 }
 
-function drawFromPool(db: DatabaseSync, tables: ServerTable, userId: string, poolId: string | undefined, count: 1 | 10, id: string) {
-  const pool = selectPool(db, tables, userId, poolId)
+function drawFromPool(db: DatabaseSync, catalog: Catalog, userId: string, poolId: string | undefined, count: 1 | 10, id: string) {
+  const pool = selectPool(db, catalog, userId, poolId)
   if (!pool)
     return
 
-  const executor = new GachaExecutor(tables[pool.gachaPoolId]!, pool)
+  const executor = new GachaExecutor(catalog.tables[pool.gachaPoolId]!, pool)
   const saved = db.prepare('SELECT state FROM gacha_pools WHERE user_id = ? AND pool_id = ?').get(userId, pool.gachaPoolId)
   if (saved)
     restoreState(executor, saved.state as string)
@@ -319,12 +335,15 @@ export async function pullGacha(userId: string, poolId: string | undefined, coun
   const previous = repeatPack(id, userId, poolId, count)
   if (previous)
     return previous
-  const tables = await getServerTable()
+  const catalog = activeCatalog() ?? {
+    clients: legacyClients(),
+    tables: await getServerTable(),
+  }
   const db = getGachaDatabase()
   // Another invocation may have committed this interaction while its pool was loading.
   db.exec('BEGIN IMMEDIATE')
   try {
-    const result = repeatPack(id, userId, poolId, count) ?? drawFromPool(db, tables, userId, poolId, count, id)
+    const result = repeatPack(id, userId, poolId, count) ?? drawFromPool(db, catalog, userId, poolId, count, id)
     db.exec('COMMIT')
     return result
   }
@@ -336,28 +355,33 @@ export async function pullGacha(userId: string, poolId: string | undefined, coun
 }
 
 export async function searchGachaPool(query: string) {
-  // Autocomplete cannot defer its response while the remote pool metadata loads.
-  const loading = getServerTable().catch(() => undefined)
-  if (!serverTable) {
-    await Promise.race([
-      loading,
-      delay(750, undefined, { ref: false }),
-    ])
+  const catalog = activeCatalog()
+  if (!catalog) {
+    // An unmanaged installation may still be waiting for its first pool download.
+    const loading = getServerTable().catch(() => undefined)
+    if (!serverTable) {
+      await Promise.race([
+        loading,
+        delay(750, undefined, { ref: false }),
+      ])
+    }
   }
-
+  const tables = catalog?.tables ?? serverTable
   const choices: { name: string, value: string }[] = []
-  for (const { gachaPoolId: id, gachaPoolName: name } of getClientPools()) {
-    if (!serverTable?.[id])
+  const now = Date.now() / 1000
+  for (const { gachaPoolId: id, gachaPoolName: name, openTime } of catalog?.clients ?? legacyClients()) {
+    if (openTime > now || !tables?.[id])
       continue
 
     let label = name
     if (!label.includes(query)) {
       label = `${name}（${id}）`
       if (!label.includes(query)) {
-        const featured = serverTable?.[id]?.gachaPoolDetail.detailInfo.upCharInfo?.perCharList
+        const featured = tables[id]?.gachaPoolDetail.detailInfo.upCharInfo?.perCharList
         if (!featured)
           continue
-        const names = featured.flatMap(({ charIdList }) => charIdList.map(id => readCharacters()[id]?.name ?? id))
+        const characters = catalog?.characters ?? readCharacters()
+        const names = featured.flatMap(({ charIdList }) => charIdList.map(id => characters[id]?.name ?? id))
         label = `${name}（${names.join('，')}）`
         if (!label.includes(query))
           continue

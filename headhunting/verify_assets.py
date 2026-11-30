@@ -16,18 +16,21 @@ def verify(game_data):
     banners, eligible, classic = rosters(game_data, read_json(DATA / 'gacha_table.json'), OPERATORS)
     characters = read_json(game_data / 'character_table.json')
     groups = {}
-    for char in sorted(eligible):
+    for char in sorted(OPERATORS):
         operator = OPERATORS[char]
-        source = characters[char]
-        if (source['name'] != operator['name'] or source['profession'] != operator['class']
-                or source['rarity'] + 1 != operator['rarity'] or not operator['line'].strip()):
+        source = characters.get(char)
+        if not operator['line'].strip() or source and (
+                source['name'] != operator['name'] or source['profession'] != operator['class']
+                or source['rarity'] + 1 != operator['rarity']):
             raise ValueError(f'Mismatched operator metadata: {char}')
         if not op_title(char).getchannel('A').getbbox():
             raise ValueError(f'Empty nameplate: {char}')
         tier = operator['rarity']
         groups.setdefault(tier, []).append(char)
-        # This frame uses the real illustration, faction, class, dialogue, and repeat token.
-        render_frame(char, TIMELINE[tier][-1] + 2, copies_before=1)
+        # Retired operators can still appear in saved replies. Welfare operators without
+        # personal tokens cannot be drawn on these banners and only have a first-hire frame.
+        repeat = char in eligible or (DATA / 'renderer/assets/award' / (char + '.png')).is_file()
+        render_frame(char, TIMELINE[tier][-1] + 2, copies_before=int(repeat))
         if char in classic:
             render_frame(char, TIMELINE[tier][-1] + 2, copies_before=1, classic=True)
 
@@ -35,7 +38,7 @@ def verify(game_data):
     for tier, operators in sorted(groups.items()):
         # First and seventh hires use different reward rows from an ordinary duplicate.
         for kernel in (False, True):
-            sample = next((char for char in operators if not kernel or char in classic), None)
+            sample = next((char for char in operators if char in eligible and (not kernel or char in classic)), None)
             if sample:
                 for copies in (0, 6):
                     render_frame(sample, TIMELINE[tier][-1] + 2, copies_before=copies, classic=kernel)

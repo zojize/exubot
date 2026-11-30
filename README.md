@@ -30,7 +30,21 @@ python3 headhunting/prepare_assets.py /path/to/headhunting-prototype data/headhu
 python3 headhunting/verify_assets.py
 ```
 
-The bundle includes an offline banner list. The bot refreshes draw tables from Weedy and offers banners supported by the installed artwork. Deploy `headhunting/` and `data/headhunting/` beside `.output/`. For Docker, mount the bundle read-only at `/app/data/headhunting`. Use `EXUBOT_HEADHUNTING_ASSETS` for a different bundle location and `EXUBOT_HEADHUNTING_PYTHON` for a specific Python interpreter.
+Deploy `headhunting/` and the seed bundle in `data/headhunting/` beside `.output/`. For Docker, mount the seed bundle read-only at `/app/data/headhunting`. Use `EXUBOT_HEADHUNTING_ASSETS` for a different seed location and `EXUBOT_HEADHUNTING_PYTHON` for a specific renderer interpreter.
+
+### Keep CN recruitment data current
+
+On a macOS or Linux host with Python 3.12+ and FFmpeg, create the updater environment and run the first sync from the project directory.
+
+```sh
+python3 -m venv .venv-cn
+.venv-cn/bin/pip install -r headhunting/requirements-sync.txt
+.venv-cn/bin/python headhunting/sync_cn.py --store data/catalog --seed data/headhunting
+```
+
+Schedule the last command every six hours with launchd or cron, using absolute paths for the interpreter, script, store, and seed. The updater reads public CN game tables, PRTS draw rates, and operator artwork without Discord credentials. Keep its catalog directory on persistent storage. When running Exubot in Docker, mount that directory read-only at `/app/data/catalog`. Set `EXUBOT_CN_STORE` on the bot if you use another location.
+
+Each update verifies the artwork before activating the new catalog. Exubot picks it up on the next command, without restarting. If a download or render check fails, the current catalog stays active and the next scheduled run retries. Future banners become selectable at their CN opening time. The active catalog’s `current/manifest.json` records the source revisions, banner count, and any special rules the simulator does not support.
 
 ## Acknowledgement
 

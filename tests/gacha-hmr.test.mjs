@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { copyFile, cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { copyFile, cp, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -335,6 +335,37 @@ ${edited}`)
         run('寻访一次'),
       ])
       assert.deepEqual(overlapping.map(r => Number(r.response.match(/已寻访次数：(\d+)/)[1])).sort(), [25, 26])
+
+      // Promote a complete data+art snapshot while this same gateway process is live.
+      const catalog = join(app, 'data/catalog')
+      async function activate(name, nextPools) {
+        const generation = join(catalog, name)
+        await cp(join(app, 'data/headhunting'), generation, { recursive: true })
+        await mkdir(join(generation, 'excel'))
+        await writeFile(join(generation, 'excel/gacha_table.json'), JSON.stringify({ gachaPoolClient: nextPools }))
+        await writeFile(join(generation, 'gacha_table.json'), JSON.stringify({
+          gachaPoolClient: nextPools.map(client => ({ gachaPoolId: client.gachaPoolId, gachaPoolDetail })),
+        }))
+        await symlink(name, join(catalog, 'next'))
+        await rename(join(catalog, 'next'), join(catalog, 'current'))
+      }
+      const first = { ...pool, gachaPoolId: 'cn1', gachaPoolName: 'First CN Pool' }
+      const newer = {
+        ...pool,
+        gachaPoolId: 'cn2',
+        gachaPoolName: 'New CN Pool',
+        openTime: 1,
+      }
+      const preload = { ...pool, gachaPoolId: 'future', openTime: Math.floor(Date.now() / 1000) + 86400 }
+      await mkdir(catalog)
+      await activate('first', [first])
+      assert.match(await pull('other', 1, 'cn1'), /First CN Pool/)
+      assert.match((await run('other', 'cn2')).response, /未找到/)
+      await activate('second', [first, newer, preload])
+      assert.match(await pull('other', 1, 'cn2'), /New CN Pool/)
+      assert.match(await pull('other', 2), /New CN Pool/)
+      assert.match((await run('other', 'future')).response, /未找到/)
+      assert.match(await pull('other', 2, 'cn1'), /First CN Pool/)
     }
     finally {
       db.close()
