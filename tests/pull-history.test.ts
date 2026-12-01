@@ -173,7 +173,58 @@ test('completed waits stop at receipt gaps; stamped UP verdicts override roster 
   })).categories[0]?.offBanner, 1)
 })
 
-test('grade thresholds use completed intervals and sufficient known UP outcomes', () => {
+test('grades distinguish six-star timing and UP hit rate at the band boundaries', () => {
+  for (const [average, titles] of [
+    [
+      35,
+      [
+        '歪打正着的欧皇',
+        '歪打正着的欧皇',
+        '歪打正着的欧皇',
+        '双层至尊欧皇',
+      ],
+    ],
+    [
+      35.1,
+      ['脱欧入非', '薛定谔的欧洲人', '薛定谔的欧洲人', '欧气满满'],
+    ],
+    [
+      55,
+      ['脱欧入非', '薛定谔的欧洲人', '薛定谔的欧洲人', '欧气满满'],
+    ],
+    [
+      55.1,
+      ['面目全非', '脱欧入非', '脱欧入非', '厚积薄发'],
+    ],
+  ] as const) {
+    const grades = [3, 4, 7, 8].map(hits => historyGrade({
+      completed: 10,
+      waits: Math.round(average * 10),
+      eligible: 10,
+      rated: 10,
+      missed: 10 - hits,
+    }).grade)
+    assert.deepEqual(grades, titles)
+  }
+})
+
+test('exceptional luck needs both a short wait and frequent UP hits', () => {
+  const sample = {
+    completed: 10,
+    waits: 250,
+    eligible: 10,
+    rated: 10,
+    missed: 1,
+  }
+  assert.deepEqual(historyGrade(sample), {
+    grade: '传说级欧皇',
+    ratingReason: '六星平均 25 抽（10 次完整间隔） · UP 9/10',
+  })
+  assert.equal(historyGrade({ ...sample, waits: 251 }).grade, '双层至尊欧皇')
+  assert.equal(historyGrade({ ...sample, missed: 2 }).grade, '双层至尊欧皇')
+})
+
+test('sparse histories use complete waits until enough UP outcomes are known', () => {
   const sample = {
     completed: 10,
     waits: 350,
@@ -185,15 +236,36 @@ test('grade thresholds use completed intervals and sufficient known UP outcomes'
     ...sample,
     ...patch,
   }).grade
-  assert.equal(grade({}), '歪打正着的欧皇')
-  assert.equal(grade({ missed: 2 }), '欧气满满')
-  assert.equal(grade({ waits: 351 }), '稳扎稳打')
   assert.equal(grade({ eligible: 5, rated: 5, missed: 2 }), '歪打正着的欧皇')
   assert.equal(grade({ eligible: 4, rated: 4, missed: 3 }), '欧气满满')
   assert.equal(grade({ rated: 8, missed: 3 }), '歪打正着的欧皇')
-  assert.equal(grade({ rated: 7, missed: 3 }), '欧气满满')
+  assert.equal(grade({ eligible: 100, rated: 79 }), '欧气满满')
   assert.equal(grade({ completed: 2 }), '记录积累中')
-  assert.equal(grade({ waits: 551 }), '厚积薄发')
+  assert.equal(grade({
+    completed: 3,
+    waits: 165,
+    rated: 0,
+    eligible: 0,
+    missed: 0,
+  }), '稳扎稳打')
+  assert.equal(grade({ waits: 551, rated: 4 }), '厚积薄发')
+})
+
+test('a verified UP hit after a receipt gap contributes to hit rate while its wait remains unknown', (t) => {
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  initializeGachaDatabase(db)
+  save(db, player, 'gaps', { six: 5, three: 15 }, 0)
+  for (const [index, draw] of [1, 2, 3, 4, 20].entries()) {
+    pack(db, 'gaps', draw, String(index + 1), [
+      ['six', 6, true],
+    ])
+  }
+  const summary = readPullHistory(db, player, poolName, operator, 'gaps')
+  assert.equal(summary.grade, '传说级欧皇')
+  assert.equal(summary.recent[0]?.wait, undefined)
+  assert.equal(summary.ratingReason, '六星平均 1 抽（4 次完整间隔） · UP 5/5')
+  assert.ok(historyEmbed(summary).description.endsWith(`${summary.grade} · ${summary.ratingReason}`))
 })
 
 test('known no-UP results are exempt from the grade; unavailable metadata suppresses the UP-based verdict', (t) => {

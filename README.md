@@ -27,7 +27,19 @@ Use `/寻访记录` to see your pull history in the current server. Choose `寻�
 
 The card shows how many pulls each recent six-star took on its banner. `UP` marks a featured operator and `歪` marks an off-banner result when the original rate-up is known. `十连多金` counts ten-pulls containing at least two six-stars.
 
-Exubot gives a rating after three complete six-star intervals. An average of up to 35 pulls earns `欧气满满`, up to 55 earns `稳扎稳打`, and a longer average earns `厚积薄发`. A player in the first group earns `歪打正着的欧皇` when at least 30% of their known results were off-banner. That title requires five known results with complete intervals and at least 80% coverage of eligible six-stars. Pulls after the latest six-star appear separately as `已垫`.
+#### Pull-history ratings
+
+The titles on `/寻访记录` include ratings seen in 小黑盒 player reports. Exubot uses its own thresholds. [Sample 小黑盒 report](https://www.taptap.cn/moment/486146952447135137)
+
+The average counts complete intervals on each banner. Pulls since your last six-star appear separately as `已垫`. The UP hit rate is the share of six-stars that were featured among results with a known UP outcome.
+
+| Average pulls per six-star | Under 40% UP   | 40% through 70% UP | Over 70% UP  | Timing only |
+| -------------------------- | -------------- | ------------------ | ------------ | ----------- |
+| 35 or fewer                | 歪打正着的欧皇 | 歪打正着的欧皇     | 双层至尊欧皇 | 欧气满满    |
+| Over 35 through 55         | 脱欧入非       | 薛定谔的欧洲人     | 欧气满满     | 稳扎稳打    |
+| Over 55                    | 面目全非       | 脱欧入非           | 厚积薄发     | 厚积薄发    |
+
+An average of 25 pulls or fewer with a UP hit rate of at least 90% earns `传说级欧皇`. The card shows `记录积累中` until you have three complete intervals. UP ratings also require five known outcomes covering at least 80% of eligible six-stars. Until then, the card uses the timing-only title.
 
 Persist `data/gacha.sqlite` and `data/headhunting.sqlite` across restarts. When upgrading a bot whose previous draws all came from one server, set `EXUBOT_LEGACY_GUILD_ID` to that server’s numeric Discord ID before the first start with this version. The bot will carry the existing history and pity into that server. If the origin is mixed or unknown, leave it unset. The bot will archive the old records and start each server with a fresh history.
 
