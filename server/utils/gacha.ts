@@ -1,6 +1,7 @@
 import type { GachaPoolClientData as ClientPool } from 'prts-widgets/widgets/GachaSimulatorV2/gamedata-types'
 import type { GachaDBServer, GachaPoolClientData as ServerPool } from 'prts-widgets/widgets/GachaSimulatorV2/types'
 import type { HeadhuntingOperator } from '../../shared/headhunting/media'
+import type { SingleFeatureState } from '../../shared/headhunting/single-feature-draw'
 import { randomInt } from 'node:crypto'
 import fs from 'node:fs'
 import { join } from 'node:path'
@@ -11,7 +12,7 @@ import { GachaExecutor } from 'prts-widgets/widgets/GachaSimulatorV2/gacha-utils
 import { GachaRuleType } from 'prts-widgets/widgets/GachaSimulatorV2/gamedata-types'
 import { currentCatalogDirectory, headhuntingAssets, practiceMediaReady } from '../../shared/headhunting/media'
 import { buildPracticePool, isPracticeOpen, practicePoolId, practicePoolName, practiceSearchTerms } from '../../shared/headhunting/practice'
-import { drawPracticeOperator } from '../../shared/headhunting/practice-draw'
+import { drawSingleFeatureOperator, restoreSingleFeatureGuarantee } from '../../shared/headhunting/single-feature-draw'
 
 type CharacterNames = Record<string, { name: string }>
 const bundledExcel = 'data/ArknightsGameResource/gamedata/excel'
@@ -298,7 +299,7 @@ function restoreState(executor: GachaExecutor, serialized: string) {
   state.gachaTimes ??= Number.POSITIVE_INFINITY
   // Older numeric rule IDs left these thresholds at zero even for a rate-up banner.
   const { config } = executor
-  if (state.guarantee6Up6Count !== 0 || !config.guarantee6Up6Count)
+  if (executor.gachaRuleType === GachaRuleType.SINGLE || state.guarantee6Up6Count !== 0 || !config.guarantee6Up6Count)
     return
   const featured = executor.upCharInfo?.perCharList.find(group => group.rarityRank === 5)?.charIdList ?? []
   const owned = featured.filter(id => state.results[id] > 0).length
@@ -326,6 +327,21 @@ function drawFromPool(db: DatabaseSync, catalog: Catalog, userId: string, poolId
   if (saved)
     restoreState(executor, saved.state as string)
 
+  const single = pool.gachaRuleType === GachaRuleType.SINGLE
+  const state: SingleFeatureState = executor.state
+  if (saved && single && !practice && !state.nextSixStarRule) {
+    const featured = executor.upCharInfo.perCharList.find(group => group.rarityRank === 5)!.charIdList[0]!
+    const copies = state.results[featured] ?? 0
+    const pulls = copies
+      ? db.prepare(`SELECT counter - json_array_length(operators) + op.key + 1 AS draw
+      FROM gacha_packs, json_each(operators) AS op
+      WHERE owner = ? AND pool_id = ? AND json_extract(op.value, '$.id') = ? ORDER BY draw`)
+          .all(userId, pool.gachaPoolId, featured)
+          .map(row => Number(row.draw))
+      : []
+    restoreSingleFeatureGuarantee(state, copies, pulls)
+  }
+
   // Pity is per banner. Ownership for the reveal includes pulls on all other banners.
   const elsewhere = db.prepare(`SELECT item.key AS id, SUM(item.value) AS copies
     FROM ${prefix}_pools AS p, json_each(p.state, '$.results') AS item
@@ -340,8 +356,8 @@ function drawFromPool(db: DatabaseSync, catalog: Catalog, userId: string, poolId
     practice,
   }
   for (let i = 0; i < count; i++) {
-    const pull = practice
-      ? drawPracticeOperator(executor.state, table)
+    const pull = single
+      ? drawSingleFeatureOperator(state, table)
       : executor.doGachaOnce()
     if (!pull)
       return { ...pack, operators: [] }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { drawPracticeOperator } from '../shared/headhunting/practice-draw.ts'
+import { drawSingleFeatureOperator, restoreSingleFeatureGuarantee } from '../shared/headhunting/single-feature-draw.ts'
 
 const table = {
   gachaPoolDetail: {
@@ -9,18 +9,22 @@ const table = {
         perAvailList: [
           {
             rarityRank: 5,
+            totalPercent: 0.02,
             charIdList: ['morpheus', 'six'],
           },
           {
             rarityRank: 4,
+            totalPercent: 0.08,
             charIdList: ['roland', 'almond', 'five'],
           },
           {
             rarityRank: 3,
+            totalPercent: 0.5,
             charIdList: ['four'],
           },
           {
             rarityRank: 2,
+            totalPercent: 0.4,
             charIdList: ['three'],
           },
         ],
@@ -59,13 +63,13 @@ function progress(overrides = {}) {
 }
 
 function draw(state, ...values) {
-  return drawPracticeOperator(state, table, () => {
+  return drawSingleFeatureOperator(state, table, () => {
     assert.ok(values.length, 'No random value provided for draw')
     return values.shift()
   }).charId
 }
 
-test('practice draws split the announced rate-ups within each rarity', () => {
+test('single-feature draws split the published rate-ups within each rarity', () => {
   assert.equal(draw(progress(), 0.01, 0.49999, 0), 'morpheus')
   assert.equal(draw(progress(), 0.01, 0.5, 0), 'six')
   assert.equal(draw(progress(), 0.05, 0.49, 0), 'roland')
@@ -91,7 +95,7 @@ test('six-star odds increase on draw 51 and reach 100% after 98 misses', () => {
   assert.equal(state.non6StarCount, 0)
 })
 
-test('150 consecutive misses guarantee the following six-star, once', () => {
+test('pulls 150 and 151 may stay three-star, then the next six-star is featured exactly once', () => {
   const state = progress({ counter: 149, guarantee5Avail: 0 })
   assert.equal(draw(state, 0.9, 0), 'three')
   assert.equal(draw(state, 0.9, 0), 'three')
@@ -103,4 +107,55 @@ test('150 consecutive misses guarantee the following six-star, once', () => {
   const early = progress({ counter: 120 })
   assert.equal(draw(early, 0, 0.1, 0), 'morpheus')
   assert.equal(early.guarantee6Up6Count, 271)
+})
+
+test('a six-star on pull 150 can miss the featured operator', () => {
+  const state = progress({ counter: 149, guarantee5Avail: 0 })
+  assert.equal(draw(state, 0, 0.99, 0), 'six')
+  assert.equal(draw(state, 0.9, 0), 'three')
+  assert.equal(draw(state, 0, 0), 'morpheus')
+  assert.equal(draw(state, 0, 0.99, 0), 'six')
+})
+
+test('an early featured pull resets the miss streak without spending the one-shot guarantee', () => {
+  const state = progress({ counter: 148, guarantee5Avail: 0 })
+  assert.equal(draw(state, 0, 0.1, 0), 'morpheus')
+  for (let i = 0; i < 150; i++)
+    assert.equal(draw(state, 0, 0.9, 0), 'six')
+  assert.equal(draw(state, 0, 0), 'morpheus')
+  assert.equal(draw(state, 0, 0.99, 0), 'six')
+})
+
+test('legacy single-feature saves recover consecutive misses and keep previously awarded guarantees spent', () => {
+  const early = progress({ counter: 170, guarantee6Up6Avail: 0 })
+  restoreSingleFeatureGuarantee(early, 1, [20])
+  assert.equal(draw(early, 0, 0), 'morpheus')
+  assert.equal(draw(early, 0, 0.9, 0), 'six')
+
+  const used = progress({ counter: 301, guarantee6Up6Avail: 0 })
+  restoreSingleFeatureGuarantee(used, 1, [150])
+  assert.equal(draw(used, 0, 0.9, 0), 'six')
+
+  const aggregates = progress({
+    counter: 310,
+    non6StarCount: 20,
+    guarantee6Up6Count: 0,
+    guarantee6Up6Avail: 0,
+  })
+  restoreSingleFeatureGuarantee(aggregates, 3, [])
+  assert.equal(aggregates.guarantee6Up6Count, 440)
+  assert.equal(aggregates.guarantee6Up6Avail, 1)
+
+  const uncertainAward = progress({ counter: 190, guarantee6Up6Avail: 0 })
+  restoreSingleFeatureGuarantee(uncertainAward, 1, [])
+  assert.equal(draw(uncertainAward, 0, 0.9, 0), 'six')
+  assert.equal(uncertainAward.guarantee6Up6Avail, 0)
+
+  const knownEarly = progress({ counter: 302, guarantee6Up6Avail: 0 })
+  restoreSingleFeatureGuarantee(knownEarly, 3, [20, 149, 150])
+  assert.equal(draw(knownEarly, 0, 0), 'morpheus')
+
+  const noFeatured = progress({ counter: 180, guarantee6Up6Count: 0, guarantee6Up6Avail: 0 })
+  restoreSingleFeatureGuarantee(noFeatured, 0, [])
+  assert.equal(draw(noFeatured, 0, 0), 'morpheus')
 })

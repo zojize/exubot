@@ -481,6 +481,93 @@ ${edited}`)
       assert.equal((await run('practice-retry', practiceId)).response, original.response)
       assert.deepEqual(practiceReceipts(), issued)
       assert.equal(realReceipts(), countAfterRegularPull)
+
+      // Exercise an ordinary persisted SINGLE banner through both production command handlers.
+      const singleFeature = { ...pool, gachaRuleType: 5, gachaPoolId: 'single-feature' }
+      const rosterPath = join(app, 'data/headhunting/renderer/operators.json')
+      const roster = JSON.parse(await readFile(rosterPath, 'utf8'))
+      await writeFile(rosterPath, JSON.stringify({
+        ...roster,
+        other_six: { rarity: 6 },
+      }))
+      const save = db.prepare('INSERT INTO gacha_pools (user_id, pool_id, state) VALUES (?, ?, ?)')
+      const legacy = {
+        ...saved,
+        counter: 149,
+        non6StarCount: 0,
+        guarantee6Up6Count: 150,
+        guarantee6Up6Avail: 1,
+        results: { other_six: 1, operator: 148 },
+      }
+      for (const user of ['guest-player', 'other-player'])
+        save.run(user, singleFeature.gachaPoolId, JSON.stringify(legacy))
+      async function setSixChance(rate) {
+        const detailInfo = {
+          availCharInfo: {
+            perAvailList: [
+              {
+                rarityRank: 5,
+                totalPercent: rate,
+                charIdList: ['featured', 'other_six'],
+              },
+              {
+                rarityRank: 3,
+                totalPercent: 1 - rate,
+                charIdList: ['operator'],
+              },
+            ],
+          },
+          upCharInfo: {
+            perCharList: [
+              {
+                rarityRank: 5,
+                percent: 0,
+                count: 1,
+                charIdList: ['featured'],
+              },
+            ],
+          },
+        }
+        await activate(`single-rate-${rate}`, [singleFeature], {
+          'single-feature': { detailInfo },
+        })
+      }
+      const idsAt = (owner, counter) => JSON.parse(packs(owner, singleFeature.gachaPoolId, counter).operators).map(op => op.id)
+      await setSixChance(0)
+      await pull('guest', 150, singleFeature.gachaPoolId)
+      assert.deepEqual(idsAt('guest-player', 150), ['operator'])
+      await pull('guest', 151)
+      assert.deepEqual(idsAt('guest-player', 151), ['operator'])
+      await setSixChance(1)
+      await pull('guest', 152)
+      assert.deepEqual(idsAt('guest-player', 152), ['featured'])
+      await pull('guest', 153)
+      assert.deepEqual(idsAt('guest-player', 153), ['other_six'])
+      await pull('other', 150, singleFeature.gachaPoolId)
+      assert.deepEqual(idsAt('other-player', 150), ['other_six'])
+      await pull('other', 151)
+      assert.deepEqual(idsAt('other-player', 151), ['featured'])
+
+      // A receipt ending on pull 25 records its fifth operator at 20. An early featured
+      // operator resets the streak, including for accounts the older executor marked spent.
+      const previousTen = Array.from({ length: 10 }, (_, index) => ({
+        id: index === 4
+          ? 'featured'
+          : 'operator',
+      }))
+      db.prepare('INSERT INTO gacha_packs (id, owner, pool_id, pool_name, counter, operators) VALUES (?, ?, ?, ?, ?, ?)')
+        .run('old-ten', 'dashboard-preview-user', singleFeature.gachaPoolId, 'Single', 25, JSON.stringify(previousTen))
+      save.run('dashboard-preview-user', singleFeature.gachaPoolId, JSON.stringify({
+        ...legacy,
+        counter: 170,
+        guarantee6Up6Avail: 0,
+        results: { operator: 168, featured: 1, other_six: 1 },
+      }))
+      await pull('寻访十次', 180, singleFeature.gachaPoolId)
+      assert.deepEqual(idsAt('dashboard-preview-user', 180), [
+        'featured',
+        ...Array.from({ length: 9 }, () => 'other_six'),
+      ])
     }
     finally {
       db.close()
