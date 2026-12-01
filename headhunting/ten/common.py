@@ -1,7 +1,6 @@
 """Shared inputs and H.264 output for the ten-file result animations."""
 from functools import lru_cache
-import json
-from sources import DATA
+from sources import DATA, render_operators as catalog
 import subprocess
 
 from PIL import Image
@@ -10,11 +9,6 @@ HERE = DATA / "ten"
 ASSETS = HERE / 'assets'
 RENDERER = HERE.parent / 'renderer'
 SCREEN = (640, 360)
-
-
-@lru_cache(maxsize=1)
-def catalog():
-    return json.loads((RENDERER / 'operators.json').read_text())
 
 
 def validate(operator_ids):

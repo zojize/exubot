@@ -13,11 +13,12 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFont
 
 from . import scene, recruitment_awards
-from sources import DATA
+import practice_art
+from sources import DATA, PRACTICE_OPERATORS, render_operators
 
 ROOT = DATA / "renderer"
 ASSETS = ROOT / "assets"
-OPERATORS = json.loads((ROOT / "operators.json").read_text("utf-8"))
+OPERATORS = render_operators()
 POSITIONS = json.loads((ROOT / "positions.json").read_text("utf-8"))
 NAME_BOUNDS = json.loads((ASSETS / "operator_names.json").read_text("utf-8"))
 DIALOGUE_START = 0.44
@@ -178,6 +179,9 @@ def dialogue(operator_id):
 
 
 def duration(operator_id, *, lineup=False):
+    if operator_id in PRACTICE_OPERATORS:
+        lead = LINEUP_LEAD_FRAMES / FPS if lineup else 0
+        return lead + TIMELINE[OPERATORS[operator_id]["rarity"]][-1] + 2.8
     text = OPERATORS[operator_id]["line"]
     rows, _ = dialogue(operator_id)
     # The video can finish and hold on the last line during a stepped ten-pull.
@@ -337,10 +341,12 @@ def render_frame(
     cut = TIMELINE[rank][-1]
     if t < cut:
         return entrance_frame(rank, min(round(cut * FPS) - 1, int(t * FPS + 1e-6))).copy()
+    since = t - cut
+    if operator_id in PRACTICE_OPERATORS:
+        return color_exposure(practice_art.illustration(operator_id), rank, round(since * FPS))
     copies = (
         int(not first_hire) if copies_before is None else max(0, int(copies_before))
     )
-    since = t - cut
     im = scene.particles(backdrop(operator_id), t, motes(seed))
     art, x, y = figure(operator_id)
     drift = min(since, 30) * 1.33

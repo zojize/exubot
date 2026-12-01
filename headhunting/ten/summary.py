@@ -4,6 +4,8 @@ import math
 
 from PIL import Image, ImageDraw, ImageFilter
 
+import practice_art
+from sources import PRACTICE_OPERATORS
 from .common import ASSETS, RENDERER, SCREEN, asset, catalog, validate, video
 
 DURATION = 2.35
@@ -21,6 +23,8 @@ def settle_offset(elapsed):
 
 @lru_cache(maxsize=80)
 def card(key, width, offset=30):
+    if key in PRACTICE_OPERATORS:
+        return practice_art.portrait(key, (width, 185))
     tier = catalog()[key]['rarity']
     backdrop = {3: 'low_1_3', 4: 'four', 5: 'five', 6: 'five'}[tier]
     plate = asset('result_back_' + backdrop).crop((9, 0, 131, 369)).resize((width * 2, 370), Image.Resampling.LANCZOS)
