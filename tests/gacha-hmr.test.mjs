@@ -40,9 +40,13 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
     for (const path of [
       'discord/commands/1pull.ts',
       'discord/commands/10pull.ts',
+      'discord/commands/pullHistory.ts',
       'server/utils/gacha.ts',
+      'server/utils/gacha-database.ts',
       'server/services/headhunting/command.ts',
       'server/services/headhunting/controls.ts',
+      'server/services/headhunting/history.ts',
+      'server/services/headhunting/history-command.ts',
     ])
       await copyFile(join(root, path), join(app, path))
     await cp(join(root, 'shared/headhunting'), join(app, 'shared/headhunting'), { recursive: true })
@@ -58,8 +62,17 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
     const before = await readFile(single, 'utf8')
     await write('discord/commands/other.ts', before.replace('寻访一次', 'other').replace('interaction.user.id', '"other-player"'))
     await write('discord/commands/guest.ts', before.replace('寻访一次', 'guest').replace('interaction.user.id', '"guest-player"'))
-    await write('discord/commands/retry.ts', before.replace('寻访一次', 'retry')
-      .replace('interaction.user.id', '"retry-player"').replace('interaction.id ?? randomUUID()', '"repeated-interaction"'))
+    const retry = before.replace('寻访一次', 'retry').replace('interaction.user.id', '"retry-player"').replace('interaction.id ?? randomUUID()', '"repeated-interaction"')
+    await write('discord/commands/retry.ts', retry)
+    await write('discord/commands/retry-other-guild.ts', retry.replace('@name retry', '@name retry-other-guild')
+      .replace('interaction.guildId', '"111111111111111111"'))
+    for (const [command, guild] of [
+      ['guild-a', '111111111111111111'],
+      ['guild-b', '222222222222222222'],
+    ]) {
+      await write(`discord/commands/${command}.ts`, before.replace('寻访一次', command)
+        .replace('interaction.guildId', JSON.stringify(guild)))
+    }
     await write('discord/commands/practice-retry.ts', before.replace('寻访一次', 'practice-retry')
       .replace('interaction.user.id', '"other-player"').replace('interaction.id ?? randomUUID()', '"practice-receipt"'))
     const beforeLaunch = Date.parse('2026-12-01T18:00:00+08:00')
@@ -71,7 +84,16 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
     const service = await readFile(join(app, 'server/utils/gacha.ts'), 'utf8')
     await write('server/utils/gacha.ts', `import { FixtureDate as Date } from './fixture-clock'\n${service}\nexport const fixtureExecutor = () => GachaExecutor\n`)
     // The renderer is tested independently. This worker keeps background prefetches local to the fixture.
-    await writeFile(join(app, 'render-fixture'), '#!/bin/sh\nprintf GIF89a > "$2"\n', { mode: 0o700 })
+    await writeFile(join(app, 'render-fixture'), `#!/bin/sh
+case "$1" in
+  */history_card.py)
+    cat > history-input.json
+    if [ -f fail-history-render ]; then exit 1; fi
+    printf '\\211PNG\\r\\n\\032\\n'
+    ;;
+  *) printf GIF89a > "$2" ;;
+esac
+`, { mode: 0o700 })
     for (const tier of [3, 4, 5, 6])
       await write(`data/headhunting/bag/drop-${tier}.gif`, 'GIF89a')
     for (const icon of ['operator', 'guaranteed', 'certificate'])
@@ -257,8 +279,30 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
     const description = '模拟单次寻访'
     startBot()
     await waitForDescription(description)
+    const initialHistory = await run('寻访记录')
+    assert.equal(initialHistory.ok, true, initialHistory.error ?? log)
+    assert.match(initialHistory.response, /还没有寻访记录/)
     await pull('寻访一次', 1)
     await pull('寻访十次', 11)
+    const history = await run('寻访记录', 'test')
+    assert.equal(history.ok, true, history.error ?? log)
+    assert.ok(history.notices.some(text => text.includes('attachments or embeds')))
+    const report = JSON.parse(await readFile(join(app, 'history-input.json'), 'utf8'))
+    assert.equal(report.player, 'Dashboard preview')
+    assert.equal(report.total, 11)
+    assert.equal(report.counts[4], 11)
+    await write('fail-history-render', '1')
+    const fallback = await run('寻访记录', 'test')
+    assert.equal(fallback.ok, true, fallback.error ?? log)
+    assert.ok(fallback.notices.some(text => text.includes('attachments or embeds')))
+    const historyChoices = await fetch(`${api}/autocomplete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command: '寻访记录', option: '寻访卡池', value: 'Poo' }),
+    })
+    assert.deepEqual(await historyChoices.json(), [
+      { name: 'Pool', value: 'test' },
+    ])
 
     const edited = before.replace(description, 'Edited pull').replace('return sendRecruitmentPack(id, pack)', `if (WidgetExecutor !== fixtureExecutor()) throw new Error('Widget alias changed identity')
       if (!pack || typeof pack === 'string') return sendRecruitmentPack(id, pack)
@@ -292,15 +336,15 @@ ${edited}`)
 
     const db = new DatabaseSync(join(app, 'data/gacha.sqlite'))
     try {
-      const progress = db.prepare('SELECT state FROM gacha_pools WHERE user_id = ? AND pool_id = ?')
+      const progress = db.prepare('SELECT state FROM gacha_pools WHERE guild_id = \'dm\' AND user_id = ? AND pool_id = ?')
       assert.equal(JSON.parse(progress.get('other-player', 'expired').state).counter, 1)
       const saved = JSON.parse(progress.get('dashboard-preview-user', 'second').state)
       assert.equal(saved.non6StarCount, 22)
       assert.equal(saved.guarantee5Avail, 0)
       assert.deepEqual(saved.results, { operator: 21, guaranteed: 1 })
 
-      const packs = (owner, poolId, counter) => db.prepare(`SELECT operators FROM gacha_packs
-        WHERE owner = ? AND pool_id = ? AND counter = ?`).get(owner, poolId, counter)
+      const packs = (owner, poolId, counter, scope = 'dm') => db.prepare(`SELECT operators FROM gacha_packs
+        WHERE guild_id = ? AND owner = ? AND pool_id = ? AND counter = ?`).get(scope, owner, poolId, counter)
       assert.deepEqual(JSON.parse(packs('dashboard-preview-user', 'second', 12).operators).map(op => op.id), ['guaranteed'])
       const acrossBanners = JSON.parse(packs('dashboard-preview-user', 'second', 1).operators)[0]
       assert.equal(acrossBanners.copiesBefore, 21)
@@ -321,6 +365,23 @@ ${edited}`)
       assert.equal(mismatch.ok, false)
       assert.ok(!progress.get('retry-player', 'second'))
 
+      // One player uses the same banners in two servers as well as the dashboard's DM context.
+      assert.match(await pull('guild-a', 1, 'second'), /Second Pool/)
+      await pull('guild-a', 2)
+      assert.match(await pull('guild-b', 1), /^Pool ·/)
+      await pull('guild-b', 1, 'second')
+      await pull('guild-b', 2)
+      const a = '111111111111111111'
+      const b = '222222222222222222'
+      const player = 'dashboard-preview-user'
+      assert.equal(JSON.parse(packs(player, 'second', 1, a).operators)[0].copiesBefore, 0)
+      assert.equal(JSON.parse(packs(player, 'second', 1, b).operators)[0].copiesBefore, 1)
+      assert.equal(JSON.parse(packs(player, 'second', 2, a).operators)[0].copiesBefore, 1)
+      assert.equal(JSON.parse(packs(player, 'second', 2, b).operators)[0].copiesBefore, 2)
+      assert.equal(JSON.parse(progress.get(player, 'second').state).counter, 22)
+      assert.equal((await run('retry-other-guild', 'test')).ok, false)
+      assert.equal(packs('retry-player', 'test', 1, a), undefined)
+
       assert.match((await run('寻访一次', 'unrenderable')).response, /未找到/)
       assert.ok(!progress.get('dashboard-preview-user', 'unrenderable'))
       assert.match((await run('other', 'missing-token')).response, /未找到/)
@@ -329,6 +390,8 @@ ${edited}`)
       await pull('other', 1, 'LINKAGE_test')
       await pull('other', 2)
       assert.equal(JSON.parse(packs('other-player', 'LINKAGE_test', 2).operators)[0].id, 'featured')
+      assert.equal(JSON.parse(packs('other-player', 'LINKAGE_test', 2).operators)[0].featured, true)
+      assert.equal(db.prepare('SELECT pool_category FROM gacha_packs WHERE pool_id = ? LIMIT 1').get('classic').pool_category, '中坚寻访')
       const rowsBeforeFailure = db.prepare('SELECT count(*) AS n FROM gacha_packs').get().n
       // A failure updating the selected pool must also roll back the draw.
       db.exec(`CREATE TRIGGER fail_selection BEFORE UPDATE ON gacha_users
@@ -457,10 +520,16 @@ ${edited}`)
       const practiceReceipts = () => db.prepare('SELECT * FROM practice_packs ORDER BY owner, counter').all()
       // Earlier messages persist their original caption. Reopening one uses its current display name.
       db.prepare('UPDATE practice_packs SET pool_name = ? WHERE id = ?').run(previousName, 'practice-receipt')
+      await pull('guild-a', 1, practiceId)
+      await pull('guild-b', 1, practiceId)
       const issued = practiceReceipts()
-      assert.equal(issued.length, 3)
+      assert.equal(issued.length, 5)
+      for (const receipt of issued.filter(row => row.guild_id !== 'dm')) {
+        assert.equal(receipt.counter, 1)
+        assert.equal(JSON.parse(receipt.operators)[0].copiesBefore, 0)
+      }
       const copies = new Map()
-      for (const receipt of issued.filter(row => row.owner === 'dashboard-preview-user')) {
+      for (const receipt of issued.filter(row => row.guild_id === 'dm' && row.owner === 'dashboard-preview-user')) {
         for (const op of JSON.parse(receipt.operators)) {
           assert.equal(op.copiesBefore, copies.get(op.id) ?? 0)
           copies.set(op.id, op.copiesBefore + 1)
@@ -544,7 +613,7 @@ ${edited}`)
         ...roster,
         other_six: { rarity: 6 },
       }))
-      const save = db.prepare('INSERT INTO gacha_pools (user_id, pool_id, state) VALUES (?, ?, ?)')
+      const save = db.prepare('INSERT INTO gacha_pools (guild_id, user_id, pool_id, state) VALUES (\'dm\', ?, ?, ?)')
       const legacy = {
         ...saved,
         counter: 149,
@@ -619,8 +688,13 @@ ${edited}`)
           ? 'featured'
           : 'operator',
       }))
-      db.prepare('INSERT INTO gacha_packs (id, owner, pool_id, pool_name, counter, operators) VALUES (?, ?, ?, ?, ?, ?)')
+      db.prepare('INSERT INTO gacha_packs (guild_id, id, owner, pool_id, pool_name, counter, operators) VALUES (\'dm\', ?, ?, ?, ?, ?, ?)')
         .run('old-ten', 'dashboard-preview-user', singleFeature.gachaPoolId, 'Single', 25, JSON.stringify(previousTen))
+      // A featured pull at 169 in a different server must not postpone this player's guarantee.
+      db.prepare('INSERT INTO gacha_packs (guild_id, id, owner, pool_id, pool_name, counter, operators) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(a, 'other-server-featured', player, singleFeature.gachaPoolId, 'Single', 169, JSON.stringify([
+          { id: 'featured' },
+        ]))
       save.run('dashboard-preview-user', singleFeature.gachaPoolId, JSON.stringify({
         ...legacy,
         counter: 170,
@@ -630,6 +704,7 @@ ${edited}`)
       await pull('寻访十次', 180, singleFeature.gachaPoolId)
       const [firstSix, ...remaining] = idsAt('dashboard-preview-user', 180)
       assert.equal(firstSix, 'featured')
+      assert.equal(JSON.parse(packs(player, singleFeature.gachaPoolId, 180).operators)[0].featured, null)
       assert.equal(remaining.length, 9)
       assert.ok(remaining.every(id => id === 'other_six'))
     }

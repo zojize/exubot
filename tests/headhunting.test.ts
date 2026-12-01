@@ -6,7 +6,12 @@ test('opening a single pack ends on its reveal', () => {
   const [open] = packButtons('7', 'drop', 1)[0]!.components
   assert.equal(open!.label, '开包')
   const press = readPackButton(open!.custom_id)!
-  assert.deepEqual(press, { id: '7', view: 'drop', action: 'open' })
+  assert.deepEqual(press, {
+    id: '7',
+    view: 'drop',
+    action: 'open',
+    helperId: undefined,
+  })
   const next = advancePack(press.view, press.action, 1)!
   assert.equal(next, 'open')
   assert.deepEqual(packButtons('7', next, 1), [])
@@ -39,7 +44,7 @@ test('ten-pull steps cover each result once and skip is available at every inter
 
 test('the waiting row disables every control and identifies the requested action', () => {
   const waiting = (view: 'drop' | 'open', action: 'open' | 'next' | 'skip') =>
-    packButtons('7', view, 10, action)[0]!.components
+    packButtons('7', view, 10, { pending: action })[0]!.components
 
   assert.deepEqual(waiting('drop', 'open').map(button => button.label), ['开包中…'])
   assert.deepEqual(waiting('open', 'next').map(button => button.label), ['载入中…', 'SKIP'])

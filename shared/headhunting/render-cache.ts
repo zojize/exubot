@@ -4,6 +4,7 @@ import { performance } from 'node:perf_hooks'
 export interface HeadhuntingOperator {
   id: string
   rarity: number
+  featured?: boolean | null
   classic?: boolean
   copiesBefore: number
   seed: number

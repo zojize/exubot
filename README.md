@@ -21,7 +21,15 @@ The Docker image includes the game tables, Chromium, ffmpeg, Python, and Pillow.
 
 ### Headhunting animation
 
-Use `/寻访一次` for a single pull or `/寻访十次` for ten. Search `寻访卡池` by banner name, ID, or featured operator. Leave it blank to use your last selection. The reply shows the banner and your pull count for it. Press `开包` to open the bag. On a ten-pull, press `→` for the next operator or `SKIP` for the full lineup. Only the player who drew the pack can use its buttons. Persist `data/gacha.sqlite` and `data/headhunting.sqlite` to keep pull history and interactive replies across restarts.
+Use `/寻访一次` for a single pull or `/寻访十次` for ten. Search `寻访卡池` by banner name, ID, or featured operator. Leave it blank to use your last selection in this server. Anyone who can see the pack can press `开包`. If a friend opens it for you, their name appears on the reveal. On a ten-pull, either of you can press `→` for the next operator or `SKIP` for the full lineup. The draws count toward the player who requested the pack.
+
+Use `/寻访记录` to see your pull history in the current server. Choose `寻访卡池` to see a single banner. Pull history, pity, and the last selected banner are tracked separately in each server. Direct messages have their own history.
+
+The card shows how many pulls each recent six-star took on its banner. `UP` marks a featured operator and `歪` marks an off-banner result when the original rate-up is known. `十连多金` counts ten-pulls containing at least two six-stars.
+
+Exubot gives a rating after three complete six-star intervals. An average of up to 35 pulls earns `欧气满满`, up to 55 earns `稳扎稳打`, and a longer average earns `厚积薄发`. A player in the first group earns `歪打正着的欧皇` when at least 30% of their known results were off-banner. That title requires five known results with complete intervals and at least 80% coverage of eligible six-stars. Pulls after the latest six-star appear separately as `已垫`.
+
+Persist `data/gacha.sqlite` and `data/headhunting.sqlite` across restarts. When upgrading a bot whose previous draws all came from one server, set `EXUBOT_LEGACY_GUILD_ID` to that server’s numeric Discord ID before the first start with this version. The bot will carry the existing history and pity into that server. If the origin is mixed or unknown, leave it unset. The bot will archive the old records and start each server with a fresh history.
 
 Install Python 3 with Pillow (FreeType and WebP support) and FFmpeg with libx264. Prepare the private media bundle from the headhunting prototype and verify it against the installed game data:
 
