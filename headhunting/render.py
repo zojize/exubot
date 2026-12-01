@@ -7,7 +7,7 @@ from PIL import Image
 
 from gif import GIF_FPS, encode_gif
 from renderer.operator_reveal import OPERATORS, render_video
-from sources import DATA
+from sources import DATA, artwork_id
 from ten.fan import render_fan_video
 from ten.summary import render_summary_video
 
@@ -17,16 +17,16 @@ BAG = DATA / "bag"
 def render(operators, stage, index, output):
     if len(operators) not in (1, 10):
         raise ValueError("Expected one or ten operators")
-    ids = tuple(op["id"] for op in operators)
-    for op in operators:
-        if OPERATORS[op["id"]]["rarity"] != op["rarity"] or op["copiesBefore"] < 0:
+    ids = tuple(artwork_id(op["id"]) for op in operators)
+    for key, op in zip(ids, operators):
+        if OPERATORS[key]["rarity"] != op["rarity"] or op["copiesBefore"] < 0:
             raise ValueError("Unknown operator rarity or copy count")
     rarity = max(op["rarity"] for op in operators)
     ten = len(ids) == 10
 
     def reveal(i, path):
         op = operators[i]
-        render_video(op["id"], path, first_hire=op["copiesBefore"] == 0,
+        render_video(ids[i], path, first_hire=op["copiesBefore"] == 0,
                      copies_before=op["copiesBefore"], seed=op["seed"], lineup=ten,
                      classic=op.get("classic", False), fps=GIF_FPS)
 

@@ -77,7 +77,6 @@ export function findPack(id: string) {
       owner: row.owner,
       poolName: '燃钢之心 暴躁铁皮',
       counter: undefined,
-      practice: false,
       operators: JSON.parse(row.operators) as HeadhuntingOperator[],
     }
   }

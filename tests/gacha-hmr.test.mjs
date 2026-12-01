@@ -379,7 +379,9 @@ ${edited}`)
       assert.match(await pull('other', 2, 'cn1'), /First CN Pool/)
 
       const practiceId = 'practice:jingqi-20261202'
-      const practiceName = '惊奇幻想夜（先行模拟）'
+      const practiceName = '惊奇幻想夜'
+      const previousName = '惊奇幻想夜（先行模拟）'
+      const eventName = '星星不愿入睡'
       const standard = {
         ...pool,
         gachaPoolId: 'standard',
@@ -422,17 +424,17 @@ ${edited}`)
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ command: '寻访一次', option: '寻访卡池', value }),
       })).json()
-      assert.deepEqual(await choices('星星不愿入睡'), [])
-      assert.match((await run('other', practiceId)).response, /先行模拟暂不可用/)
+      assert.deepEqual(await choices(eventName), [])
+      assert.match((await run('other', practiceId)).response, /请重新选择寻访卡池/)
       await mkdir(join(app, 'data/headhunting-practice'))
       for (const file of [
-        'practice_morpheus-reveal.png',
-        'practice_morpheus-portrait.png',
-        'practice_roland-reveal.png',
-        'practice_roland-portrait.png',
+        'practice_morpheus-figure.png',
+        'practice_morpheus-title.png',
+        'practice_roland-figure.png',
+        'practice_roland-title.png',
       ])
         await write(`data/headhunting-practice/${file}`, 'fixture')
-      for (const query of ['星星不愿入睡', '惊奇', '莫菲丝', '罗兰', '杏仁']) {
+      for (const query of [eventName, '惊奇', '莫菲丝', '罗兰', '杏仁']) {
         assert.deepEqual(await choices(query), [
           { name: practiceName, value: practiceId },
         ])
@@ -444,17 +446,17 @@ ${edited}`)
       const priorState = realProgress()
       const priorCount = realReceipts()
       const priorSelection = realSelection()
-      const ten = await run('寻访十次', practiceName)
-      assert.match(ten.response, /非UP干员名单为估算/)
-      assert.match(ten.response, /官方卡池图/)
-      assert.match(ten.response, /先行模拟次数：10$/)
-      assert.match((await run('寻访一次', practiceId)).response, /先行模拟次数：11$/)
+      const ten = await run('寻访十次', eventName)
+      assert.equal(ten.response, `${practiceName} · 寻访十次\n已寻访次数：10`)
+      assert.match(await pull('寻访一次', 11, practiceName), /惊奇幻想夜 · 寻访一次/)
       const original = await run('practice-retry', practiceId)
-      assert.match(original.response, /先行模拟次数：1$/)
+      assert.equal(original.response, `${practiceName} · 寻访一次\n已寻访次数：1`)
       assert.deepEqual(realProgress(), priorState)
       assert.deepEqual(realSelection(), priorSelection)
       assert.equal(realReceipts(), priorCount)
       const practiceReceipts = () => db.prepare('SELECT * FROM practice_packs ORDER BY owner, counter').all()
+      // Earlier messages persist their original caption. Reopening one uses its current display name.
+      db.prepare('UPDATE practice_packs SET pool_name = ? WHERE id = ?').run(previousName, 'practice-receipt')
       const issued = practiceReceipts()
       assert.equal(issued.length, 3)
       const copies = new Map()
@@ -467,20 +469,169 @@ ${edited}`)
       assert.match(await pull('other', 3), /First CN Pool/)
       assert.match(await pull('guest', 1), /Regular CN Pool/)
 
-      // A stale selection cannot fall through to real draws. Issued packs are still replayable.
+      const officialId = 'SINGLE_80_fixture'
+      const official = {
+        ...pool,
+        gachaPoolId: officialId,
+        gachaPoolName: practiceName,
+        gachaRuleType: 'SINGLE',
+        openTime: Date.parse('2026-12-02T12:00:00+08:00') / 1000,
+      }
+      const officialTable = structuredClone(standardTable)
+      officialTable.detailInfo.upCharInfo.perCharList.push({
+        rarityRank: 5,
+        count: 1,
+        percent: 1,
+        charIdList: ['featured'],
+      })
+      const bannerPools = [first, newer, standard, official]
+      const completed = { standard: standardTable, [officialId]: officialTable }
+      await activate('before-open', bannerPools, completed)
+      assert.deepEqual(await choices(practiceName), [
+        { name: practiceName, value: practiceId },
+      ])
+      assert.match((await run('other', officialId)).response, /未找到/)
+
+      // An opened banner with missing artwork must keep the existing selection usable.
+      const incomplete = structuredClone(officialTable)
+      incomplete.detailInfo.availCharInfo.perAvailList[0].charIdList.push('unrenderable')
+      await activate('sync-gap', bannerPools, { ...completed, [officialId]: incomplete })
       await write('clock', String(Date.parse('2026-12-03T00:00:00+08:00')))
-      dev.kill('SIGKILL')
-      await stopped
-      startBot()
-      await waitForDescription('Edited pull')
-      assert.deepEqual(await choices('星星不愿入睡'), [])
+      assert.deepEqual(await choices(eventName), [
+        { name: practiceName, value: practiceId },
+      ])
+      await pull('寻访十次', 21, eventName)
+      const beforeHandoff = practiceReceipts()
+      const regularAfterPull = realReceipts()
+
+      // A catalog can contain the operator art before the published featured rates.
+      await activate('without-rate-up', bannerPools, { ...completed, [officialId]: standardTable })
+      assert.deepEqual(await choices(eventName), [
+        { name: practiceName, value: practiceId },
+      ])
+
+      // A complete snapshot takes over both public names. Private selections cannot charge it.
+      await activate('published', bannerPools, completed)
+      for (const query of [eventName, practiceName]) {
+        assert.deepEqual(await choices(query), [
+          { name: practiceName, value: officialId },
+        ])
+      }
       assert.ok(!(await choices('')).some(choice => choice.value === practiceId))
-      const countAfterRegularPull = realReceipts()
-      assert.match((await run('寻访一次', practiceId)).response, /先行模拟已结束/)
-      assert.match((await run('寻访十次', practiceName)).response, /先行模拟已结束/)
+      for (const selection of [practiceId, previousName]) {
+        assert.match((await run('other', selection)).response, /请重新选择寻访卡池/)
+        assert.equal((await run('practice-retry', selection)).response, original.response)
+      }
+      assert.equal((await run('practice-retry', eventName)).response, original.response)
+      assert.equal(realReceipts(), regularAfterPull)
+      await pull('寻访一次', 1, eventName)
+      await pull('寻访十次', 11, practiceName)
+      assert.equal(JSON.parse(progress.get('dashboard-preview-user', officialId).state).counter, 11)
+      assert.deepEqual(practiceReceipts(), beforeHandoff)
+
+      // The local roster expires at the event's closing time, even without a new snapshot.
+      await write('clock', String(Date.parse('2026-12-16T04:00:00+08:00')))
+      await activate('after-event', [first, newer, standard], { standard: standardTable })
+      assert.deepEqual(await choices(eventName), [])
+      assert.match((await run('other', practiceId)).response, /请重新选择寻访卡池/)
       assert.equal((await run('practice-retry', practiceId)).response, original.response)
-      assert.deepEqual(practiceReceipts(), issued)
-      assert.equal(realReceipts(), countAfterRegularPull)
+
+      // Exercise an ordinary persisted SINGLE banner through both production command handlers.
+      const singleFeature = { ...pool, gachaRuleType: 5, gachaPoolId: 'single-feature' }
+      const rosterPath = join(app, 'data/headhunting/renderer/operators.json')
+      const roster = JSON.parse(await readFile(rosterPath, 'utf8'))
+      await writeFile(rosterPath, JSON.stringify({
+        ...roster,
+        other_six: { rarity: 6 },
+      }))
+      const save = db.prepare('INSERT INTO gacha_pools (user_id, pool_id, state) VALUES (?, ?, ?)')
+      const legacy = {
+        ...saved,
+        counter: 149,
+        non6StarCount: 0,
+        guarantee6Up6Count: 150,
+        guarantee6Up6Avail: 1,
+        results: { other_six: 1, operator: 148 },
+      }
+      for (const user of ['guest-player', 'other-player'])
+        save.run(user, singleFeature.gachaPoolId, JSON.stringify(legacy))
+      async function setSixChance(rate) {
+        const detailInfo = {
+          availCharInfo: {
+            perAvailList: [
+              {
+                rarityRank: 5,
+                totalPercent: rate,
+                charIdList: ['featured', 'other_six'],
+              },
+              {
+                rarityRank: 3,
+                totalPercent: 1 - rate,
+                charIdList: ['operator'],
+              },
+              {
+                rarityRank: 4,
+                totalPercent: 0,
+                charIdList: ['guaranteed'],
+              },
+              {
+                rarityRank: 2,
+                totalPercent: 0,
+                charIdList: ['common'],
+              },
+            ],
+          },
+          upCharInfo: {
+            perCharList: [
+              {
+                rarityRank: 5,
+                percent: 0,
+                count: 1,
+                charIdList: ['featured'],
+              },
+            ],
+          },
+        }
+        await activate(`single-rate-${rate}`, [singleFeature], {
+          'single-feature': { detailInfo },
+        })
+      }
+      const idsAt = (owner, counter) => JSON.parse(packs(owner, singleFeature.gachaPoolId, counter).operators).map(op => op.id)
+      await setSixChance(0)
+      await pull('guest', 150, singleFeature.gachaPoolId)
+      assert.deepEqual(idsAt('guest-player', 150), ['operator'])
+      await pull('guest', 151)
+      assert.deepEqual(idsAt('guest-player', 151), ['operator'])
+      await setSixChance(1)
+      await pull('guest', 152)
+      assert.deepEqual(idsAt('guest-player', 152), ['featured'])
+      await pull('guest', 153)
+      assert.deepEqual(idsAt('guest-player', 153), ['other_six'])
+      await pull('other', 150, singleFeature.gachaPoolId)
+      assert.deepEqual(idsAt('other-player', 150), ['other_six'])
+      await pull('other', 151)
+      assert.deepEqual(idsAt('other-player', 151), ['featured'])
+
+      // A receipt ending on pull 25 records its fifth operator at 20. An early featured
+      // operator resets the streak, including for accounts the older executor marked spent.
+      const previousTen = Array.from({ length: 10 }, (_, index) => ({
+        id: index === 4
+          ? 'featured'
+          : 'operator',
+      }))
+      db.prepare('INSERT INTO gacha_packs (id, owner, pool_id, pool_name, counter, operators) VALUES (?, ?, ?, ?, ?, ?)')
+        .run('old-ten', 'dashboard-preview-user', singleFeature.gachaPoolId, 'Single', 25, JSON.stringify(previousTen))
+      save.run('dashboard-preview-user', singleFeature.gachaPoolId, JSON.stringify({
+        ...legacy,
+        counter: 170,
+        guarantee6Up6Avail: 0,
+        results: { operator: 168, featured: 1, other_six: 1 },
+      }))
+      await pull('寻访十次', 180, singleFeature.gachaPoolId)
+      const [firstSix, ...remaining] = idsAt('dashboard-preview-user', 180)
+      assert.equal(firstSix, 'featured')
+      assert.equal(remaining.length, 9)
+      assert.ok(remaining.every(id => id === 'other_six'))
     }
     finally {
       db.close()

@@ -118,6 +118,13 @@ def codename_renderer(roman_font, fallback_font):
     return render
 
 
+def label_image(name, roman):
+    label = Image.new("RGBA", (max(name.width, roman.width + LEFT_GUARD), LABEL_HEIGHT))
+    label.alpha_composite(name)
+    label.alpha_composite(roman, (LEFT_GUARD, ROMAN_START))
+    return label
+
+
 def build(renderer, titles, font_path, roman_font, output):
     saved = {}
     if any(value is None for value in titles.values()):
@@ -135,9 +142,7 @@ def build(renderer, titles, font_path, roman_font, output):
         else:
             roman = codename(title[1])
             name = render(title[0])
-            label = Image.new("RGBA", (max(name.width, roman.width + LEFT_GUARD), LABEL_HEIGHT))
-            label.alpha_composite(name)
-            label.alpha_composite(roman, (LEFT_GUARD, ROMAN_START))
+            label = label_image(name, roman)
         if x + label.width > ATLAS_WIDTH:
             x = 0
             y += LABEL_HEIGHT

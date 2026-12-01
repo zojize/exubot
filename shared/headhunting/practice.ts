@@ -3,26 +3,25 @@ import type { GachaPoolClientData as ServerPool } from 'prts-widgets/widgets/Gac
 import { GachaRuleType } from 'prts-widgets/widgets/GachaSimulatorV2/gamedata-types'
 
 // Recruitment notice and published rates: https://ak.hypergryph.com/news/4913.html
-export const practiceBannerUrl = 'https://web.hycdn.cn/upload/image/20261124/8d5ba13e8dbd17d646066611d79a618c.jpg'
 export const practicePoolId = 'practice:jingqi-20261202'
-export const practicePoolName = '惊奇幻想夜（先行模拟）'
+export const practicePoolName = '惊奇幻想夜'
+export const practiceEventName = '星星不愿入睡'
+// Older Discord selections carry this display name or the private pool ID.
+export const previousPracticeName = '惊奇幻想夜（先行模拟）'
 export const practiceOperatorNames: Record<string, string> = {
   practice_morpheus: '莫菲丝',
   practice_roland: '罗兰',
 }
 export const practiceSearchTerms = [
   practicePoolName,
-  '星星不愿入睡',
+  practiceEventName,
   ...Object.values(practiceOperatorNames),
   '杏仁',
   practicePoolId,
 ]
 const announcedAt = Date.parse('2026-11-27T00:00:00+08:00') / 1000
 const opensAt = Date.parse('2026-12-02T12:00:00+08:00') / 1000
-
-export function isPracticeOpen(nowSeconds: number) {
-  return nowSeconds >= announcedAt && nowSeconds < opensAt
-}
+const closesAt = Date.parse('2026-12-16T04:00:00+08:00') / 1000
 
 const featured = [
   {
@@ -44,8 +43,19 @@ interface Catalog {
   tables: Record<string, ServerPool>
 }
 
+export function isEventPoolName(name: string) {
+  return name === practicePoolName || name.startsWith(`${practicePoolName} (`)
+}
+
+export function officialEventPool(catalog: Catalog, now: number) {
+  return catalog.clients.find(pool =>
+    pool.openTime >= opensAt && pool.openTime < closesAt && pool.openTime <= now
+    && isEventPoolName(pool.gachaPoolName)
+    && catalog.tables[pool.gachaPoolId])
+}
+
 export function buildPracticePool(catalog: Catalog, nowSeconds: number) {
-  if (!isPracticeOpen(nowSeconds))
+  if (nowSeconds < announcedAt || nowSeconds >= closesAt || officialEventPool(catalog, nowSeconds))
     return
   // Clients are newest first. Only use a verified standard roster containing Almond.
   for (const base of catalog.clients) {
@@ -78,7 +88,7 @@ export function buildPracticePool(catalog: Catalog, nowSeconds: number) {
       gachaPoolSummary: '',
       gachaRuleType: GachaRuleType.SINGLE,
       openTime: announcedAt,
-      endTime: opensAt - 1,
+      endTime: closesAt - 1,
       guarantee5Avail: 1,
       guarantee5Count: 10,
     }

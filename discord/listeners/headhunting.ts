@@ -1,4 +1,5 @@
 import type { ButtonInteraction, Message } from 'discord.js'
+import type { PackView } from '../../server/services/headhunting/controls'
 import { performance } from 'node:perf_hooks'
 import { ComponentType, MessageFlags } from 'discord.js'
 import { packCaption } from '../../server/services/headhunting/command'
@@ -18,6 +19,28 @@ function matchingButton(message: Message, customId: string) {
       }
     }
   }
+}
+
+function isFinalView(view: PackView, count: number) {
+  return view === 'summary' || view === 9 || (view === 'open' && count === 1)
+}
+
+function captionForView(pack: NonNullable<ReturnType<typeof findPack>>, view: PackView) {
+  const { poolName, counter, operators } = pack
+  const caption = packCaption(poolName, operators.length, counter)
+  const final = isFinalView(view, operators.length)
+  if (!final && typeof view !== 'number')
+    return caption
+
+  const characters = readCharacters()
+  const shown = typeof view === 'number' && !final
+    ? [operators[view]!]
+    : operators
+  const names = shown.map(op => `${practiceOperatorNames[op.id] ?? characters[op.id]?.name ?? op.id}（${op.rarity}星）`).join('、')
+  const label = final
+    ? '寻访结果'
+    : `第 ${Number(view) + 1} 位 / 共 10 位`
+  return `${caption}\n${label} · ${names}`
 }
 
 async function pressButton(click: ButtonInteraction) {
@@ -55,12 +78,12 @@ async function pressButton(click: ButtonInteraction) {
 
     recordPackEdit(click.channelId, messageId, click.customId)
     recorded = true
-    // Keep the current caption and attachment in place while the next GIF is prepared and uploaded.
     await click.editReply({
+      content: captionForView(pack, button.view),
       components: packButtons(button.id, button.view, operators.length, button.action),
     })
     const busyMs = Math.round(performance.now() - received)
-    const finished = next === 'summary' || (next === 'open' && operators.length === 1) || next === 9
+    const finished = isFinalView(next, operators.length)
     const stage = typeof next === 'number'
       ? 'operator'
       : next
@@ -75,17 +98,6 @@ async function pressButton(click: ButtonInteraction) {
     }
     const media = await pending
     const fetched = performance.now()
-    let content = packCaption(pack.poolName, operators.length, pack.counter, pack.practice)
-    if (finished || typeof next === 'number') {
-      const characters = readCharacters()
-      const shown = finished
-        ? operators
-        : [operators[next as number]!]
-      const names = shown.map(op => `${practiceOperatorNames[op.id] ?? characters[op.id]?.name ?? op.id}（${op.rarity}星）`).join('、')
-      content += `\n${finished
-        ? '寻访结果'
-        : `第 ${Number(next) + 1} 位 / 共 10 位`} · ${names}`
-    }
     const name = next === 'summary'
       ? 'results'
       : typeof next === 'number'
@@ -93,7 +105,7 @@ async function pressButton(click: ButtonInteraction) {
         : 'open'
     const editingAt = performance.now()
     await click.editReply({
-      content,
+      content: captionForView(pack, next),
       attachments: [],
       files: [
         { attachment: media.file, name: `headhunting-${name}.gif` },
