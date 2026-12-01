@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { drawSingleFeatureOperator, restoreSingleFeatureGuarantee } from '../shared/headhunting/single-feature-draw.ts'
+import { drawSingleFeatureOperator, restoreSingleFeatureGuarantee, supportsSingleFeaturePool } from '../shared/headhunting/single-feature-draw.ts'
 
 const table = {
   gachaPoolDetail: {
@@ -158,4 +158,21 @@ test('legacy single-feature saves recover consecutive misses and keep previously
   const noFeatured = progress({ counter: 180, guarantee6Up6Count: 0, guarantee6Up6Avail: 0 })
   restoreSingleFeatureGuarantee(noFeatured, 0, [])
   assert.equal(draw(noFeatured, 0, 0), 'morpheus')
+})
+
+test('only complete single-feature rosters can enter the picker', () => {
+  assert.equal(supportsSingleFeaturePool(table), true)
+  const invalid = (mutate) => {
+    const copy = structuredClone(table)
+    mutate(copy.gachaPoolDetail.detailInfo)
+    assert.equal(supportsSingleFeaturePool(copy), false)
+  }
+  invalid(detail => detail.upCharInfo.perCharList.shift())
+  invalid(detail => detail.availCharInfo.perAvailList.splice(1, 1))
+  invalid((detail) => {
+    detail.availCharInfo.perAvailList[0].charIdList = ['morpheus']
+  })
+  invalid((detail) => {
+    detail.upCharInfo.perCharList[0].charIdList = ['missing']
+  })
 })

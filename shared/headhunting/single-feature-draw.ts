@@ -8,6 +8,36 @@ export interface SingleFeatureState extends GachaState {
 
 const missesForGuarantee = 150
 
+export function supportsSingleFeaturePool(table: GachaPoolClientData) {
+  const detail = table.gachaPoolDetail?.detailInfo
+  const groups = detail?.availCharInfo?.perAvailList
+  const ups = detail?.upCharInfo?.perCharList
+  if (detail?.weightUpCharInfoList?.length || !Array.isArray(groups) || !Array.isArray(ups)
+    || groups.some(group => !group) || ups.some(up => !up)) {
+    return false
+  }
+  const tiers = new Map(groups.map(group => [group.rarityRank, group]))
+  const six = ups.find(up => up.rarityRank === 5)
+  if (groups.length !== 4 || ![2, 3, 4, 5].every(rank => tiers.has(rank)) || six?.count !== 1
+    || new Set(ups.map(up => up.rarityRank)).size !== ups.length) {
+    return false
+  }
+  if (!groups.every(group => Number.isFinite(group.totalPercent) && group.totalPercent >= 0
+    && Array.isArray(group.charIdList) && group.charIdList.length > 0 && new Set(group.charIdList).size === group.charIdList.length)
+  || Math.abs(groups.reduce((sum, group) => sum + group.totalPercent, 0) - 1) > 1e-6) {
+    return false
+  }
+  return ups.every((up) => {
+    const eligible = tiers.get(up.rarityRank)?.charIdList
+    if (!eligible || !Array.isArray(up.charIdList) || !up.count || up.count !== up.charIdList.length
+      || new Set(up.charIdList).size !== up.count || !up.charIdList.every(id => eligible.includes(id))) {
+      return false
+    }
+    const chance = up.percent * up.count
+    return Number.isFinite(up.percent) && chance >= 0 && chance <= 1 && (chance === 1 || eligible.some(id => !up.charIdList.includes(id)))
+  })
+}
+
 export function restoreSingleFeatureGuarantee(state: SingleFeatureState, featuredCopies: number, featuredPulls: number[]) {
   // Before pack receipts, saves recorded totals and the trailing misses since any six-star.
   // If the last featured position is unknown, only carry forward misses we can prove.

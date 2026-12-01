@@ -504,6 +504,12 @@ ${edited}`)
       const beforeHandoff = practiceReceipts()
       const regularAfterPull = realReceipts()
 
+      // A catalog can contain the operator art before the published featured rates.
+      await activate('without-rate-up', bannerPools, { ...completed, [officialId]: standardTable })
+      assert.deepEqual(await choices(eventName), [
+        { name: practiceName, value: practiceId },
+      ])
+
       // A complete snapshot takes over both public names. Private selections cannot charge it.
       await activate('published', bannerPools, completed)
       for (const query of [eventName, practiceName]) {
@@ -562,6 +568,16 @@ ${edited}`)
                 rarityRank: 3,
                 totalPercent: 1 - rate,
                 charIdList: ['operator'],
+              },
+              {
+                rarityRank: 4,
+                totalPercent: 0,
+                charIdList: ['guaranteed'],
+              },
+              {
+                rarityRank: 2,
+                totalPercent: 0,
+                charIdList: ['common'],
               },
             ],
           },

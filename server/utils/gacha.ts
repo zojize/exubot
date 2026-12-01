@@ -12,7 +12,7 @@ import { GachaExecutor } from 'prts-widgets/widgets/GachaSimulatorV2/gacha-utils
 import { GachaRuleType } from 'prts-widgets/widgets/GachaSimulatorV2/gamedata-types'
 import { currentCatalogDirectory, headhuntingAssets, practiceMediaReady } from '../../shared/headhunting/media'
 import { buildPracticePool, isEventPoolName, officialEventPool, practiceEventName, practicePoolId, practicePoolName, practiceSearchTerms, previousPracticeName } from '../../shared/headhunting/practice'
-import { drawSingleFeatureOperator, restoreSingleFeatureGuarantee } from '../../shared/headhunting/single-feature-draw'
+import { drawSingleFeatureOperator, restoreSingleFeatureGuarantee, supportsSingleFeaturePool } from '../../shared/headhunting/single-feature-draw'
 
 type CharacterNames = Record<string, { name: string }>
 const bundledExcel = 'data/ArknightsGameResource/gamedata/excel'
@@ -102,6 +102,8 @@ function supportedTables(data: GachaDBServer, clientPools: ClientPool[], assets:
   const pools = data.gachaPoolClient.filter((pool) => {
     const client = clients.get(pool.gachaPoolId)
     if (!client)
+      return false
+    if (client.gachaRuleType === GachaRuleType.SINGLE && !supportsSingleFeaturePool(pool))
       return false
     const classic = isClassicPool(client)
     if (classic && !tokens.has('certificate.png'))
