@@ -24,9 +24,13 @@ jobs:
       - run: pnpm run lint
       - run: pnpm run typecheck
       - run: pnpm test
-      - name: Test CN catalog and practice artwork
+      - name: Test CN catalog and recruitment media
         run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y ffmpeg
+          fi
           python3 -m venv "$RUNNER_TEMP/media-test"
           "$RUNNER_TEMP/media-test/bin/pip" install Pillow==12.2.0
-          "$RUNNER_TEMP/media-test/bin/python" -m unittest discover -s tests -p 'test_cn*.py'
+          "$RUNNER_TEMP/media-test/bin/python" -m unittest discover -s tests -p 'test_*.py'
       - run: pnpm run build
