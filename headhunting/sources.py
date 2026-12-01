@@ -23,3 +23,13 @@ def game_operators():
 @lru_cache(maxsize=1)
 def render_operators():
     return game_operators() | PRACTICE_OPERATORS
+
+
+def artwork_id(key):
+    """Resolve a saved recruitment to the same operator in the verified game artwork."""
+    profile = PRACTICE_OPERATORS.get(key)
+    if profile is None:
+        return key
+    candidates = [char_id for char_id, operator in game_operators().items()
+                  if all(operator.get(field) == profile[field] for field in ("name", "rarity", "class"))]
+    return candidates[0] if len(candidates) == 1 else key

@@ -42,7 +42,7 @@ Install the artwork for 莫菲丝 and 罗兰 on the bot host.
 python3 headhunting/provision_practice.py data/headhunting-practice
 ```
 
-Keep the artwork for previously drawn packs. Set `EXUBOT_HEADHUNTING_PRACTICE_ASSETS` to its directory if you install it elsewhere.
+Saved packs use the synced game artwork when it becomes available. Set `EXUBOT_HEADHUNTING_PRACTICE_ASSETS` to its directory if you install it elsewhere.
 
 ### Keep CN recruitment data current
 

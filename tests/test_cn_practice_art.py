@@ -6,12 +6,14 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 
 WORKER = Path(__file__).resolve().parents[1] / "headhunting"
 sys.path.insert(0, str(WORKER))
 from provision_practice import IMAGES, masked_figure, original
+from sources import artwork_id
 
 
 class RecruitmentArtworkTest(unittest.TestCase):
@@ -79,6 +81,16 @@ render_summary(keys, 1.05).save(out / 'lineup.png')
             with Image.open(base / "lineup.png") as lineup:
                 for index, color in enumerate([*colors.values(), green] * 3 + [colors["practice_roland"]]):
                     self.assertEqual(lineup.getpixel((round(44 + 61.3 * index), 151)), color)
+
+    def test_saved_packs_resolve_new_artwork_only_for_an_unambiguous_operator(self):
+        released = {"name": "莫菲丝", "rarity": 6, "class": "CASTER"}
+        roster = {"official_morpheus": released, "other_roland": {"name": "罗兰", "rarity": 4, "class": "SNIPER"}}
+        with patch("sources.game_operators", return_value=roster):
+            self.assertEqual(artwork_id("practice_morpheus"), "official_morpheus")
+            self.assertEqual(artwork_id("practice_roland"), "practice_roland")
+            self.assertEqual(artwork_id("official_morpheus"), "official_morpheus")
+            roster["another_caster"] = released
+            self.assertEqual(artwork_id("practice_morpheus"), "practice_morpheus")
 
     def test_installer_only_accepts_the_pinned_profiles(self):
         self.assertEqual(set(IMAGES), {"practice_morpheus", "practice_roland"})
