@@ -41,7 +41,7 @@ def figure(key):
 def portrait(key):
     # Match the native 184 × 369 portrait before ten.summary applies its column crop.
     canvas = Image.new("RGBA", (184, 369))
-    art, x, y = place_eyes(key, (91, 91), FRAMING[key][2] * 1.33)
+    art, x, y = place_eyes(key, (91, 139), FRAMING[key][2] * 1.95)
     canvas.alpha_composite(art, (x, y))
     return canvas
 

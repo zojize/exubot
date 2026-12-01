@@ -78,7 +78,7 @@ render_summary(keys, 1.05).save(out / 'lineup.png')
                     self.assertEqual(token.getpixel((90, 25)), (255, 255, 255, 255))
             with Image.open(base / "lineup.png") as lineup:
                 for index, color in enumerate([*colors.values(), green] * 3 + [colors["practice_roland"]]):
-                    self.assertEqual(lineup.getpixel((round(44 + 61.3 * index), 128)), color)
+                    self.assertEqual(lineup.getpixel((round(44 + 61.3 * index), 151)), color)
 
     def test_installer_only_accepts_the_pinned_profiles(self):
         self.assertEqual(set(IMAGES), {"practice_morpheus", "practice_roland"})
