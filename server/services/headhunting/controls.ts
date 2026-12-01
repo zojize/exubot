@@ -19,13 +19,22 @@ function controls(view: PackView, count: number): { action: PackAction, label: s
   return []
 }
 
-export function packButtons(id: string, view: PackView, count: number, pending?: PackAction): APIActionRowComponent<APIButtonComponentWithCustomId>[] {
+interface PackButtonOptions {
+  pending?: PackAction
+  helperId?: string
+}
+
+export function packButtons(id: string, view: PackView, count: number, { pending, helperId }: PackButtonOptions = {}): APIActionRowComponent<APIButtonComponentWithCustomId>[] {
+  // Discord persists the opener with the new controls in the same edit as the reveal.
+  const helperSuffix = helperId
+    ? `:${helperId}`
+    : ''
   const buttons = controls(view, count).map(({ action, label }): APIButtonComponentWithCustomId => ({
     type: ComponentType.Button,
     style: action === 'skip'
       ? ButtonStyle.Secondary
       : ButtonStyle.Primary,
-    custom_id: `hh1:${id}:${view}:${action}`,
+    custom_id: `hh1:${id}:${view}:${action}${helperSuffix}`,
     label: action === pending
       ? action === 'open'
         ? '开包中…'
@@ -41,14 +50,21 @@ export function packButtons(id: string, view: PackView, count: number, pending?:
 }
 
 export function readPackButton(customId: string) {
-  const match = /^hh1:([\w-]{1,40}):(drop|open|[0-8]):(open|next|skip)$/.exec(customId)
+  const match = /^hh1:([\w-]{1,40}):(drop|open|[0-8]):(open|next|skip)(?::(\d{1,20}))?$/.exec(customId)
   if (!match)
     return
-  const [, id, step, action] = match
+  const [, id, step, action, helperId] = match
+  if (step === 'drop' && helperId)
+    return
   const view: PackView = step === 'drop' || step === 'open'
     ? step
     : Number(step)
-  return { id: id!, view, action: action as PackAction }
+  return {
+    id: id!,
+    view,
+    action: action as PackAction,
+    helperId,
+  }
 }
 
 export function advancePack(view: PackView, action: PackAction, count: number): PackView | undefined {

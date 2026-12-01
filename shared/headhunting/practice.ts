@@ -23,12 +23,15 @@ const announcedAt = Date.parse('2026-11-27T00:00:00+08:00') / 1000
 const opensAt = Date.parse('2026-12-02T12:00:00+08:00') / 1000
 const closesAt = Date.parse('2026-12-16T04:00:00+08:00') / 1000
 
+const featuredSixStarIds = ['practice_morpheus']
+export const practiceFeaturedSixStars: ReadonlySet<string> = new Set(featuredSixStarIds)
+
 const featured = [
   {
     rarityRank: 5,
     count: 1,
     percent: 0.5,
-    charIdList: ['practice_morpheus'],
+    charIdList: featuredSixStarIds,
   },
   {
     rarityRank: 4,

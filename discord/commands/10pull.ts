@@ -15,6 +15,6 @@ export default defineSlashCommand(async (pool?: string) => {
 
   const interaction = useInteraction()!
   const id = interaction.id ?? randomUUID()
-  const pack = await pullGacha(interaction.user.id, pool, 10, id)
+  const pack = await pullGacha(interaction.guildId, interaction.user.id, pool, 10, id)
   return sendRecruitmentPack(id, pack)
 })

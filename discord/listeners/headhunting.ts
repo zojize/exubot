@@ -6,6 +6,7 @@ import { packCaption } from '../../server/services/headhunting/command'
 import { advancePack, packButtons, readPackButton } from '../../server/services/headhunting/controls'
 import { activePackEdits, clearPackEdit, findPack, lockPackEdit, recordPackEdit } from '../../server/services/headhunting/packs'
 import { readCharacters } from '../../server/utils/gacha'
+import { gachaScope, LEGACY_GACHA_SCOPE } from '../../server/utils/gacha-database'
 import { pullMedia } from '../../shared/headhunting/media'
 import { practiceOperatorNames } from '../../shared/headhunting/practice'
 import { recoverPackEdits } from './recoverHeadhunting'
@@ -25,9 +26,11 @@ function isFinalView(view: PackView, count: number) {
   return view === 'summary' || view === 9 || (view === 'open' && count === 1)
 }
 
-function captionForView(pack: NonNullable<ReturnType<typeof findPack>>, view: PackView) {
+function captionForView(pack: NonNullable<ReturnType<typeof findPack>>, view: PackView, helperId?: string) {
   const { poolName, counter, operators } = pack
-  const caption = packCaption(poolName, operators.length, counter)
+  let caption = packCaption(poolName, operators.length, counter)
+  if (helperId)
+    caption += `\n<@${helperId}> 帮 <@${pack.owner}> 开了包`
   const final = isFinalView(view, operators.length)
   if (!final && typeof view !== 'number')
     return caption
@@ -43,6 +46,14 @@ function captionForView(pack: NonNullable<ReturnType<typeof findPack>>, view: Pa
   return `${caption}\n${label} · ${names}`
 }
 
+function belongsToInteraction(pack: NonNullable<ReturnType<typeof findPack>>, id: string, click: ButtonInteraction) {
+  if (pack.guildId !== LEGACY_GACHA_SCOPE)
+    return pack.guildId === gachaScope(click.guildId)
+  // Legacy receipts lack a guild. Discord still identifies their original slash command.
+  const original = click.message.interactionMetadata ?? click.message.interaction
+  return original?.id === id && original.user.id === pack.owner
+}
+
 async function pressButton(click: ButtonInteraction) {
   const button = readPackButton(click.customId)
   if (!button)
@@ -52,9 +63,9 @@ async function pressButton(click: ButtonInteraction) {
   const received = performance.now()
   await click.deferUpdate()
   const pack = findPack(button.id)
-  if (!pack || pack.owner !== click.user.id) {
+  if (!pack || !belongsToInteraction(pack, button.id, click)) {
     await click.followUp({
-      content: pack ? '只有发起寻访的博士可以操作这个寻访包。' : '找不到这个寻访包，请重新寻访。',
+      content: '找不到这个寻访包，请重新寻访。',
       flags: MessageFlags.Ephemeral,
     })
     return
@@ -75,12 +86,17 @@ async function pressButton(click: ButtonInteraction) {
     const current = matchingButton(await click.fetchReply(), click.customId)
     if (!current || current.disabled)
       return
+    if (button.view !== 'drop' && click.user.id !== pack.owner && click.user.id !== button.helperId) {
+      await click.followUp({ content: '只有发起寻访或开包的博士可以继续查看。', flags: MessageFlags.Ephemeral })
+      return
+    }
 
     recordPackEdit(click.channelId, messageId, click.customId)
     recorded = true
     await click.editReply({
-      content: captionForView(pack, button.view),
-      components: packButtons(button.id, button.view, operators.length, button.action),
+      content: captionForView(pack, button.view, button.helperId),
+      allowedMentions: { parse: [] },
+      components: packButtons(button.id, button.view, operators.length, { pending: button.action, helperId: button.helperId }),
     })
     const busyMs = Math.round(performance.now() - received)
     const finished = isFinalView(next, operators.length)
@@ -104,13 +120,17 @@ async function pressButton(click: ButtonInteraction) {
         ? next + 1
         : 'open'
     const editingAt = performance.now()
+    const helperId = button.view === 'drop' && click.user.id !== pack.owner
+      ? click.user.id
+      : button.helperId
     await click.editReply({
-      content: captionForView(pack, next),
+      content: captionForView(pack, next, helperId),
+      allowedMentions: { parse: [] },
       attachments: [],
       files: [
         { attachment: media.file, name: `headhunting-${name}.gif` },
       ],
-      components: packButtons(button.id, next, operators.length),
+      components: packButtons(button.id, next, operators.length, { helperId }),
     })
     clearPackEdit(messageId, click.customId)
     recorded = false
@@ -140,7 +160,7 @@ async function pressButton(click: ButtonInteraction) {
         const current = matchingButton(await click.fetchReply(), click.customId)
         if (current?.disabled) {
           await click.editReply({
-            components: packButtons(button.id, button.view, operators.length),
+            components: packButtons(button.id, button.view, operators.length, { helperId: button.helperId }),
           })
         }
         clearPackEdit(messageId, click.customId)

@@ -1,6 +1,7 @@
 import type { HeadhuntingOperator } from '../../../shared/headhunting/media'
 import { DatabaseSync } from 'node:sqlite'
 import { findGachaPack } from '../../utils/gacha'
+import { LEGACY_GACHA_SCOPE } from '../../utils/gacha-database'
 
 interface PackRow {
   owner: string
@@ -74,6 +75,7 @@ export function findPack(id: string) {
   const row = getDatabase().prepare('SELECT owner, operators FROM animation_packs WHERE id = ?').get(id) as unknown as PackRow | undefined
   if (row) {
     return {
+      guildId: LEGACY_GACHA_SCOPE,
       owner: row.owner,
       poolName: '燃钢之心 暴躁铁皮',
       counter: undefined,

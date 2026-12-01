@@ -6,6 +6,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
 import { PullMediaCache } from './render-cache'
 
@@ -68,6 +70,35 @@ export function dropMedia(operators: readonly HeadhuntingOperator[]): Promise<Bu
   return readFile(join(headhuntingAssets(), 'bag', `drop-${tier}.gif`))
 }
 
+function rendererEnvironment() {
+  return {
+    ...process.env,
+    EXUBOT_HEADHUNTING_ASSETS: headhuntingAssets(),
+    EXUBOT_HEADHUNTING_PRACTICE_ASSETS: practiceAssets,
+    PYTHONDONTWRITEBYTECODE: '1',
+  }
+}
+
+export async function renderHistoryCard(report: { player: string }) {
+  const job = run(python, [
+    join(worker, 'history_card.py'),
+  ], {
+    encoding: 'buffer',
+    env: rendererEnvironment(),
+    timeout: 10_000,
+    maxBuffer: limit,
+  })
+  const [{ stdout }] = await Promise.all([
+    job,
+    pipeline(Readable.from([
+      JSON.stringify(report),
+    ]), job.child.stdin!),
+  ])
+  if (stdout.toString('hex', 0, 8) !== '89504e470d0a1a0a')
+    throw new Error('Pull history renderer returned an invalid PNG')
+  return stdout
+}
+
 async function render(operators: readonly HeadhuntingOperator[], stage: MediaStage, index: number) {
   const dir = await mkdtemp(join(tmpdir(), 'exubot-headhunting-'))
   try {
@@ -80,12 +111,7 @@ async function render(operators: readonly HeadhuntingOperator[], stage: MediaSta
       spec,
     ], {
       timeout: 90_000,
-      env: {
-        ...process.env,
-        EXUBOT_HEADHUNTING_ASSETS: headhuntingAssets(),
-        EXUBOT_HEADHUNTING_PRACTICE_ASSETS: practiceAssets,
-        PYTHONDONTWRITEBYTECODE: '1',
-      },
+      env: rendererEnvironment(),
     })
     const file = await readFile(movie)
     if (!file.length || file.length > limit)

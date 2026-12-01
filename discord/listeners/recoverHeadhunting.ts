@@ -26,11 +26,11 @@ async function restorePackEdit(client: Client<true>, edit: ReturnType<typeof rea
     if (button && pack) {
       const route = Routes.channelMessage(channelId, messageId)
       const message = await client.rest.get(route) as APIMessage
-      const waiting = packButtons(button.id, button.view, pack.operators.length, button.action)
+      const waiting = packButtons(button.id, button.view, pack.operators.length, { pending: button.action, helperId: button.helperId })
       if (message.author.id === client.user.id && matchesWaitingRow(message, waiting)) {
         await client.rest.patch(route, {
           body: {
-            components: packButtons(button.id, button.view, pack.operators.length),
+            components: packButtons(button.id, button.view, pack.operators.length, { helperId: button.helperId }),
           },
         })
       }
