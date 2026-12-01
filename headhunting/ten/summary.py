@@ -23,13 +23,14 @@ def settle_offset(elapsed):
 
 @lru_cache(maxsize=80)
 def card(key, width, offset=30):
-    if key in PRACTICE_OPERATORS:
-        return practice_art.portrait(key, (width, 185))
     tier = catalog()[key]['rarity']
     backdrop = {3: 'low_1_3', 4: 'four', 5: 'five', 6: 'five'}[tier]
     plate = asset('result_back_' + backdrop).crop((9, 0, 131, 369)).resize((width * 2, 370), Image.Resampling.LANCZOS)
-    with Image.open(RENDERER / 'assets' / 'portraits' / (key + '.png')) as source:
-        portrait = source.convert('RGBA').resize((184, 369), Image.Resampling.LANCZOS)
+    if key in PRACTICE_OPERATORS:
+        portrait = practice_art.portrait(key)
+    else:
+        with Image.open(RENDERER / 'assets' / 'portraits' / (key + '.png')) as source:
+            portrait = source.convert('RGBA').resize((184, 369), Image.Resampling.LANCZOS)
     plate.alpha_composite(portrait, (-offset, -2))
     return plate.resize((width, 185), Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(.25))
 

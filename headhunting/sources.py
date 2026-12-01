@@ -8,8 +8,10 @@ DATA = Path(os.environ.get("EXUBOT_HEADHUNTING_ASSETS") or Path(__file__).resolv
 
 
 PRACTICE_OPERATORS = {
-    "practice_morpheus": {"name": "莫菲丝", "rarity": 6, "class": "CASTER"},
-    "practice_roland": {"name": "罗兰", "rarity": 5, "class": "SNIPER"},
+    "practice_morpheus": {"name": "莫菲丝", "codename": "Morpheus", "rarity": 6, "class": "CASTER",
+                         "line": "带路吧，我的房间在哪儿？"},
+    "practice_roland": {"name": "罗兰", "codename": "Roland", "rarity": 5, "class": "SNIPER",
+                        "line": "梦城堡的引路人，罗兰，向您问好。"},
 }
 
 

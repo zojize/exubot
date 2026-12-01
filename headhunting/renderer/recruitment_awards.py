@@ -1,6 +1,7 @@
 """Compose recruitment certificates and operator tokens over the settled playfield."""
 from functools import lru_cache
-from sources import DATA
+import practice_art
+from sources import DATA, PRACTICE_OPERATORS
 
 from PIL import Image, ImageFont
 
@@ -74,7 +75,12 @@ def item_row(icon_file, caption, count, first):
     # Content center is (576,250.5) for the bottom row in a 640 x 360 game viewport.
     black = art("panel.webp").resize((128, 45), Image.Resampling.LANCZOS)
     row.alpha_composite(black, (0, 12))
-    icon = art(icon_file).convert("RGBA")
+    key = icon_file.removesuffix(".png")
+    if key in PRACTICE_OPERATORS:
+        frame = "char_248_mgllan.png" if PRACTICE_OPERATORS[key]["rarity"] == 6 else "char_4105_almond.png"
+        icon = practice_art.token(key, art(frame))
+    else:
+        icon = art(icon_file).convert("RGBA")
     size = (round(icon.width * 61 / max(icon.size)), round(icon.height * 61 / max(icon.size)))
     row.alpha_composite(icon.resize(size, Image.Resampling.LANCZOS),
                         (int(45.5 - size[0] / 2), round(32.5 - size[1] / 2)))

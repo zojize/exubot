@@ -71,6 +71,8 @@ def font(px, weight):
 
 @lru_cache(maxsize=24)
 def figure(operator_id):
+    if operator_id in PRACTICE_OPERATORS:
+        return practice_art.figure(operator_id)
     if operator_id in MEASURED:
         x, y, h = MEASURED[operator_id]
     else:
@@ -108,6 +110,8 @@ def backdrop(operator_id):
     op = OPERATORS[operator_id]
     rank = op["rarity"]
     im = scene.asset(f"entrances/room-{rank}.webp", crop=False).convert("RGB")
+    if operator_id in PRACTICE_OPERATORS:
+        return im
     badge = (
         "camp_action4.png"
         if operator_id == "char_1029_yato2"
@@ -132,6 +136,8 @@ def name_atlas():
 
 @lru_cache(maxsize=32)
 def op_title(operator_id):
+    if operator_id in PRACTICE_OPERATORS:
+        return practice_art.image(operator_id, "title")
     return name_atlas().crop(NAME_BOUNDS[operator_id])
 
 
@@ -179,9 +185,6 @@ def dialogue(operator_id):
 
 
 def duration(operator_id, *, lineup=False):
-    if operator_id in PRACTICE_OPERATORS:
-        lead = LINEUP_LEAD_FRAMES / FPS if lineup else 0
-        return lead + TIMELINE[OPERATORS[operator_id]["rarity"]][-1] + 2.8
     text = OPERATORS[operator_id]["line"]
     rows, _ = dialogue(operator_id)
     # The video can finish and hold on the last line during a stepped ten-pull.
@@ -342,8 +345,6 @@ def render_frame(
     if t < cut:
         return entrance_frame(rank, min(round(cut * FPS) - 1, int(t * FPS + 1e-6))).copy()
     since = t - cut
-    if operator_id in PRACTICE_OPERATORS:
-        return color_exposure(practice_art.illustration(operator_id), rank, round(since * FPS))
     copies = (
         int(not first_hire) if copies_before is None else max(0, int(copies_before))
     )

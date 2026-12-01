@@ -1,28 +1,58 @@
-"""Published illustrations used by preview recruits until the CN catalog arrives."""
+"""Framing for the standing illustrations in HG's December 2026 operator profiles."""
 from functools import lru_cache
 import os
 from pathlib import Path
 
-from PIL import Image, ImageOps
-
+from PIL import Image, ImageDraw
 
 ASSETS = Path(os.environ.get("EXUBOT_HEADHUNTING_PRACTICE_ASSETS") or
               Path(__file__).resolve().parents[1] / "data/headhunting-practice")
 
-# The faces are offset to the left of the names on the official 1000 × 2100 cards.
-PORTRAIT_BOUNDS = {
-    "practice_morpheus": (68, 486, 514, 1837),
-    "practice_roland": (96, 340, 534, 1668),
+# Panel coordinates and eye midpoint, measured on each original 1000 × 2100 profile.
+# Scale places the head in the same band as the regular 640 × 360 recruitment shots.
+FRAMING = {
+    "practice_morpheus": ((215, 503, 1000, 1376), (626, 638), 0.43),
+    "practice_roland": ((400, 432, 898, 1472), (633, 601), 0.47),
 }
 
 
+@lru_cache(maxsize=4)
+def image(key, kind):
+    with Image.open(ASSETS / f"{key}-{kind}.png") as source:
+        return source.convert("RGBA")
+
+
+def place_eyes(key, target, scale):
+    crop, eye, _ = FRAMING[key]
+    x = (eye[0] - crop[0]) * scale
+    y = (eye[1] - crop[1]) * scale
+    original = image(key, "figure")
+    resized = original.resize((round(original.width * scale), round(original.height * scale)),
+                              Image.Resampling.LANCZOS)
+    return resized, round(target[0] - x), round(target[1] - y)
+
+
 @lru_cache(maxsize=2)
-def illustration(key):
-    with Image.open(ASSETS / f"{key}-reveal.png") as poster:
-        return poster.convert("RGB").resize((640, 360), Image.Resampling.LANCZOS)
+def figure(key):
+    return place_eyes(key, (348, 96), FRAMING[key][2])
 
 
-def portrait(key, size):
-    with Image.open(ASSETS / f"{key}-portrait.png") as poster:
-        face = poster.crop(PORTRAIT_BOUNDS[key]).convert("RGBA")
-    return ImageOps.fit(face, size, Image.Resampling.LANCZOS)
+@lru_cache(maxsize=2)
+def portrait(key):
+    # Match the native 184 × 369 portrait before ten.summary applies its column crop.
+    canvas = Image.new("RGBA", (184, 369))
+    art, x, y = place_eyes(key, (91, 91), FRAMING[key][2] * 1.33)
+    canvas.alpha_composite(art, (x, y))
+    return canvas
+
+
+def token(key, template):
+    # Preserve the rarity-specific token frame. Replace the full portrait inside its bezel.
+    icon = template.convert("RGBA").resize((128, 128), Image.Resampling.LANCZOS)
+    inside = Image.new("L", icon.size)
+    ImageDraw.Draw(inside).polygon(((39, 50), (71, 82), (39, 114), (7, 82)), fill=255)
+    center = Image.new("RGBA", icon.size, (60, 55, 53, 255))
+    art, x, y = place_eyes(key, (39, 82), FRAMING[key][2] * .69)
+    center.alpha_composite(art, (x, y))
+    icon.paste(center, mask=inside)
+    return icon
