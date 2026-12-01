@@ -47,10 +47,10 @@ export function headhuntingAssets() {
 
 export function practiceMediaReady() {
   const files = [
-    'practice_morpheus-reveal.png',
-    'practice_morpheus-portrait.png',
-    'practice_roland-reveal.png',
-    'practice_roland-portrait.png',
+    'practice_morpheus-figure.png',
+    'practice_morpheus-title.png',
+    'practice_roland-figure.png',
+    'practice_roland-title.png',
   ]
   return files.every(file => existsSync(join(practiceAssets, file)))
 }

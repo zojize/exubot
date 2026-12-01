@@ -11,7 +11,7 @@ import { WEEDY_ENDPOINT } from 'prts-widgets/utils/consts'
 import { GachaExecutor } from 'prts-widgets/widgets/GachaSimulatorV2/gacha-utils/base'
 import { GachaRuleType } from 'prts-widgets/widgets/GachaSimulatorV2/gamedata-types'
 import { currentCatalogDirectory, headhuntingAssets, practiceMediaReady } from '../../shared/headhunting/media'
-import { buildPracticePool, isPracticeOpen, practicePoolId, practicePoolName, practiceSearchTerms } from '../../shared/headhunting/practice'
+import { buildPracticePool, isEventPoolName, officialEventPool, practiceEventName, practicePoolId, practicePoolName, practiceSearchTerms, previousPracticeName } from '../../shared/headhunting/practice'
 import { drawSingleFeatureOperator, restoreSingleFeatureGuarantee } from '../../shared/headhunting/single-feature-draw'
 
 type CharacterNames = Record<string, { name: string }>
@@ -225,34 +225,34 @@ interface GachaPack {
   poolName: string
   counter: number
   operators: HeadhuntingOperator[]
-  practice: boolean
 }
 
 export function findGachaPack(id: string): GachaPack | undefined {
-  const row = getGachaDatabase().prepare(`SELECT owner, pool_id AS poolId, pool_name AS poolName, counter, operators, 0 AS practice
+  const row = getGachaDatabase().prepare(`SELECT owner, pool_id AS poolId, pool_name AS poolName, counter, operators
     FROM gacha_packs WHERE id = ?
-    UNION ALL SELECT owner, pool_id, pool_name, counter, operators, 1
-    FROM practice_packs WHERE id = ?`).get(id, id) as unknown as Omit<GachaPack, 'operators' | 'practice'> & { operators: string, practice: number } | undefined
+    UNION ALL SELECT owner, pool_id, pool_name, counter, operators
+    FROM practice_packs WHERE id = ?`).get(id, id) as unknown as Omit<GachaPack, 'operators'> & { operators: string } | undefined
   if (row) {
     return {
       ...row,
+      poolName: row.poolId === practicePoolId
+        ? practicePoolName
+        : row.poolName,
       operators: JSON.parse(row.operators),
-      practice: Boolean(row.practice),
     }
   }
 }
 
 function repeatPack(id: string, owner: string, poolId: string | undefined, count: number) {
   const pack = findGachaPack(id)
-  if (pack && (pack.owner !== owner || pack.operators.length !== count
-    || (poolId !== undefined && pack.poolId !== poolId && pack.poolName !== poolId))) {
+  if (!pack)
+    return
+  const sameSelection = poolId === undefined || pack.poolId === poolId || pack.poolName === poolId
+    || (pack.poolId === practicePoolId && poolId === previousPracticeName)
+    || ((poolId === practiceEventName || poolId === practicePoolName) && isEventPoolName(pack.poolName))
+  if (pack.owner !== owner || pack.operators.length !== count || !sameSelection)
     throw new Error('寻访记录不匹配')
-  }
   return pack
-}
-
-function requestedPractice(poolId?: string) {
-  return poolId === practicePoolId || poolId === practicePoolName
 }
 
 function availablePractice(catalog: Catalog, now: number) {
@@ -264,10 +264,13 @@ function availablePractice(catalog: Catalog, now: number) {
 function selectPool(db: DatabaseSync, catalog: Catalog, userId: string, requested?: string) {
   const tables = catalog.tables
   const now = Date.now() / 1000
-  if (requestedPractice(requested)) {
-    if (!isPracticeOpen(now))
-      return 'practice-ended'
-    return availablePractice(catalog, now) ?? 'practice-unavailable'
+  if (requested === practicePoolId || requested === previousPracticeName)
+    return availablePractice(catalog, now) ?? 'banner-unavailable'
+  if (requested === practicePoolName || requested === practiceEventName) {
+    const official = officialEventPool(catalog, now)
+    if (official)
+      return { client: official, table: tables[official.gachaPoolId]! }
+    return availablePractice(catalog, now) ?? 'banner-unavailable'
   }
 
   const pools = catalog.clients.filter(pool => pool.openTime <= now)
@@ -353,7 +356,6 @@ function drawFromPool(db: DatabaseSync, catalog: Catalog, userId: string, poolId
     poolName: pool.gachaPoolName,
     counter: executor.state.counter,
     operators: [],
-    practice,
   }
   for (let i = 0; i < count; i++) {
     const pull = single
@@ -390,8 +392,6 @@ export async function pullGacha(userId: string, poolId: string | undefined, coun
   const previous = repeatPack(id, userId, poolId, count)
   if (previous)
     return previous
-  if (requestedPractice(poolId) && !isPracticeOpen(Date.now() / 1000))
-    return 'practice-ended'
   const catalog = activeCatalog() ?? {
     clients: legacyClients(),
     tables: await getServerTable(),
@@ -427,16 +427,19 @@ export async function searchGachaPool(query: string) {
   const choices: { name: string, value: string }[] = []
   const now = Date.now() / 1000
   const clients = catalog?.clients ?? legacyClients()
-  if (tables && isPracticeOpen(now) && practiceSearchTerms.some(term => term.includes(query))
+  if (tables && practiceSearchTerms.some(term => term.includes(query))
     && availablePractice({ clients, tables }, now)) {
     choices.push({ name: practicePoolName, value: practicePoolId })
   }
+  const event = query && practiceEventName.includes(query) && tables
+    ? officialEventPool({ clients, tables }, now)
+    : undefined
   for (const { gachaPoolId: id, gachaPoolName: name, openTime } of clients) {
     if (openTime > now || !tables?.[id])
       continue
 
     let label = name
-    if (!label.includes(query)) {
+    if (!label.includes(query) && id !== event?.gachaPoolId) {
       label = `${name}（${id}）`
       if (!label.includes(query)) {
         const featured = tables[id]?.gachaPoolDetail.detailInfo.upCharInfo?.perCharList
