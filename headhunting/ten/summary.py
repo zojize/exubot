@@ -1,8 +1,9 @@
 """Render a ten-pull result from the ordered operators selected when the bag dropped."""
 from functools import lru_cache
 import math
+from random import Random
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 import practice_art
 from sources import PRACTICE_OPERATORS
@@ -69,14 +70,105 @@ def lighting_frames(kind, tier):
     return frames
 
 
+def gradient_beam(sample, width, tier, edges):
+    # Only the central strip above the stars contains unobstructed light. The
+    # captured lower half also contains a different card's badge and the room.
+    strip = sample.crop((sample.width // 4, 0, sample.width * 3 // 4, 76)).convert('RGBa')
+    stops = strip.resize((1, 19), Image.Resampling.BOX)
+    profile = Image.new('RGBa', (1, 21))
+    profile.paste(stops)
+    last, previous = stops.getpixel((0, 18)), stops.getpixel((0, 17))
+    for step in (1, 2):
+        profile.putpixel((0, 18 + step), tuple(max(0, min(255, a + step * (a - b)))
+                                               for a, b in zip(last, previous)))
+    # The cream column reaches farther above and below the portraits than violet.
+    upper_height = 108 if tier == 5 else 84
+    upper = profile.resize((width, upper_height), Image.Resampling.BICUBIC).convert('RGBA')
+    upper = upper.crop((0, upper_height - 84, width, upper_height))
+    if tier == 5:
+        # The source stays cream near the stars and becomes warmer in the tail.
+        red, green, blue, alpha = upper.split()
+        blue = ImageChops.multiply(blue, alpha.point(lambda v: 225 + round(30 * v / 255)))
+        alpha = alpha.point(lambda v: round(v * (1 + .14 * (1 - v / 255))))
+        upper = Image.merge('RGBA', (red, green, blue, alpha))
+    reflection = upper.transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    ramp = Image.linear_gradient('L').transpose(Image.Transpose.FLIP_TOP_BOTTOM).resize(reflection.size)
+    if tier == 4:
+        # Violet is reflected more darkly as it recedes across the floor.
+        shade = ramp.point(lambda v: max(166, v)).convert('RGB')
+        alpha = ImageChops.multiply(reflection.getchannel('A'), ramp)
+        reflection = ImageChops.multiply(reflection.convert('RGB'), shade).convert('RGBA')
+    else:
+        # The stronger gold light holds past the class badge before fading.
+        alpha = ImageChops.multiply(reflection.getchannel('A'), ramp.point(lambda v: min(255, round(v * 2.4))))
+    reflection.putalpha(alpha)
+    beam = Image.new('RGBA', (width, SCREEN[1]))
+    beam.paste(upper)
+    beam.paste(reflection.crop((0, 0, width, 1)).resize((width, 18)), (0, 267))
+    beam.paste(reflection, (0, 285))
+    # Most of the width stays lit. The violet hotspot is narrower than the cream
+    # one, and adjacent panels retain a faint, one-pixel divider.
+    edge = Image.new('L', (width, 1), 255)
+    depth = .31 if tier == 4 else .09
+    edge.putdata([round(255 * (1 - depth * (2 * (x + .5) / width - 1) ** 2)) for x in range(width)])
+    edge.putpixel((0, 0), round(edge.getpixel((0, 0)) * (.75 if edges[0] else .88)))
+    if edges[1]:
+        edge.putpixel((width - 1, 0), round(edge.getpixel((width - 1, 0)) * .82))
+    beam.putalpha(ImageChops.multiply(beam.getchannel('A'), edge.resize(beam.size)))
+    return beam
+
+
 @lru_cache(maxsize=256)
-def lighting(kind, tier, frame, width):
+def lighting(kind, tier, frame, width, edges=(True, True)):
     image = lighting_frames(kind, tier)[frame]
+    if tier in (4, 5) and kind in ('beam_flash', 'pillar'):
+        return gradient_beam(image, width, tier, edges)
     return image if image.width == width else image.resize((width, image.height), Image.Resampling.BILINEAR)
+
+
+@lru_cache(maxsize=32)
+def mote_paths(tier, column, width):
+    rng = Random((column + 1) * 32 + tier)
+    length = (1.5, 2.7) if tier == 5 else (.9, 1.7)
+    return [(rng.randrange(3, width - 3), rng.random(), rng.uniform(.24, .45), rng.uniform(*length))
+            for _ in range(16 if tier == 5 else 7)]
+
+
+def column_beam(tiers, i, flash_frame, elapsed, width):
+    tier = tiers[i]
+    edges = (i == 0 or tiers[i - 1] != tier, i + 1 == len(tiers) or tiers[i + 1] != tier)
+    if flash_frame <= 32:
+        light = lighting('beam_flash', tier, flash_frame, width, edges)
+    elif tier == 6:
+        phase = int((elapsed - 2.2) * 6 + i * 2) % 8
+        light = lighting('pillar', tier, phase, width)
+    else:
+        # Flash frame 18 and pillar sample 0 are the same instant in the capture.
+        # Continue that clock when switching to the six-Hz samples.
+        phase = (elapsed * 30 - 34 - 18) / 5
+        step = math.floor(phase)
+        light = Image.blend(lighting('pillar', tier, step % 8, width, edges),
+                            lighting('pillar', tier, (step + 1) % 8, width, edges), phase - step)
+    if tier == 6:
+        return light
+    glints = Image.new('RGBA', light.size)
+    color = (255, 247, 218) if tier == 5 else (229, 199, 255)
+    gain = min(1, flash_frame / 15) * (245 if tier == 5 else 150)
+    for k, (x, offset, rate, radius) in enumerate(mote_paths(tier, i, width)):
+        age = (elapsed * rate + offset) % 1
+        y = (82 if k % 2 == 0 else 348) - 81 * age
+        opacity = gain * math.sin(math.pi * age)
+        for row in range(math.ceil(y - radius), math.floor(y + radius) + 1):
+            core = opacity * (1 - abs(row - y) / radius)
+            glints.putpixel((x, row), (*color, round(core)))
+            for side in (x - 1, x + 1):
+                glints.putpixel((side, row), (*color, round(core * .22)))
+    return Image.alpha_composite(light, glints)
 
 
 def render_summary(operator_ids, elapsed=2.0, size=SCREEN):
     keys = validate(operator_ids)
+    tiers = [catalog()[key]['rarity'] for key in keys]
     base = asset('room').copy()
     fall = settle_offset(elapsed)
     flash_frame = round(elapsed * 30) - 34
@@ -86,14 +178,9 @@ def render_summary(operator_ids, elapsed=2.0, size=SCREEN):
         offset = OFFSETS[i] * fall
         y = round(82.7 - offset)
         data = catalog()[key]
-        tier = data['rarity']
+        tier = tiers[i]
         if tier > 3 and flash_frame >= 0:
-            if flash_frame <= 32:
-                light = lighting('beam_flash', tier, flash_frame, width)
-            else:
-                phase = int((elapsed - 2.2) * 6 + i * 2) % 8
-                light = lighting('pillar', tier, phase, width)
-            base.alpha_composite(light, (x, 0))
+            base.alpha_composite(column_beam(tiers, i, flash_frame, elapsed, width), (x, 0))
         portrait_offset = round(2 * (x - (0.2 + i * 61.07)))
         base.alpha_composite(card(key, width, portrait_offset), (x, y))
         strip = stars(tier)
