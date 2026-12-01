@@ -32,6 +32,18 @@ python3 headhunting/verify_assets.py
 
 Deploy `headhunting/` and the seed bundle in `data/headhunting/` beside `.output/`. For Docker, mount the seed bundle read-only at `/app/data/headhunting`. Use `EXUBOT_HEADHUNTING_ASSETS` for a different seed location and `EXUBOT_HEADHUNTING_PYTHON` for a specific renderer interpreter.
 
+### Pre-launch practice pulls
+
+Players can select `惊奇幻想夜（先行模拟）` in either recruitment command until December 2, 2026 at 12:00 Beijing time. Its featured operators and rate-ups follow [Hypergryph’s announcement](https://ak.hypergryph.com/news/4913.html). Its off-banner operators come from the latest verified standard roster. Practice has its own count, pity, and collection. Leaving the banner option blank continues the player's regular banner.
+
+To enable the preview, install the official promotional artwork on the bot host:
+
+```sh
+python3 headhunting/provision_practice.py data/headhunting-practice
+```
+
+Keep this directory with the bot so players can reopen saved practice packs after launch. For a custom location, set `EXUBOT_HEADHUNTING_PRACTICE_ASSETS` to its absolute path.
+
 ### Keep CN recruitment data current
 
 On a macOS or Linux host with Python 3.12+ and FFmpeg, create the updater environment and run the first sync from the project directory.
