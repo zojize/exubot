@@ -28,6 +28,7 @@ function releaseRoot() {
 
 const root = releaseRoot()
 const bundledAssets = resolve(process.env.EXUBOT_HEADHUNTING_ASSETS || join(root, 'data/headhunting'))
+const practiceAssets = resolve(process.env.EXUBOT_HEADHUNTING_PRACTICE_ASSETS || join(root, 'data/headhunting-practice'))
 const catalogPointer = resolve(process.env.EXUBOT_CN_STORE || 'data/catalog', 'current')
 
 export function currentCatalogDirectory(): string | undefined {
@@ -42,6 +43,16 @@ export function currentCatalogDirectory(): string | undefined {
 
 export function headhuntingAssets() {
   return currentCatalogDirectory() ?? bundledAssets
+}
+
+export function practiceMediaReady() {
+  const files = [
+    'practice_morpheus-reveal.png',
+    'practice_morpheus-portrait.png',
+    'practice_roland-reveal.png',
+    'practice_roland-portrait.png',
+  ]
+  return files.every(file => existsSync(join(practiceAssets, file)))
 }
 
 const worker = join(root, 'headhunting')
@@ -72,6 +83,7 @@ async function render(operators: readonly HeadhuntingOperator[], stage: MediaSta
       env: {
         ...process.env,
         EXUBOT_HEADHUNTING_ASSETS: headhuntingAssets(),
+        EXUBOT_HEADHUNTING_PRACTICE_ASSETS: practiceAssets,
         PYTHONDONTWRITEBYTECODE: '1',
       },
     })
