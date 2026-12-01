@@ -57,13 +57,22 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
     const single = join(app, 'discord/commands/1pull.ts')
     const before = await readFile(single, 'utf8')
     await write('discord/commands/other.ts', before.replace('寻访一次', 'other').replace('interaction.user.id', '"other-player"'))
+    await write('discord/commands/guest.ts', before.replace('寻访一次', 'guest').replace('interaction.user.id', '"guest-player"'))
     await write('discord/commands/retry.ts', before.replace('寻访一次', 'retry')
       .replace('interaction.user.id', '"retry-player"').replace('interaction.id ?? randomUUID()', '"repeated-interaction"'))
+    await write('discord/commands/practice-retry.ts', before.replace('寻访一次', 'practice-retry')
+      .replace('interaction.user.id', '"other-player"').replace('interaction.id ?? randomUUID()', '"practice-receipt"'))
+    const beforeLaunch = Date.parse('2026-12-01T18:00:00+08:00')
+    await write('clock', String(beforeLaunch))
+    await write('server/utils/fixture-clock.ts', `import { readFileSync } from 'node:fs'
+      export class FixtureDate extends globalThis.Date {
+        static now() { return Number(readFileSync('clock', 'utf8')) }
+      }`)
     const service = await readFile(join(app, 'server/utils/gacha.ts'), 'utf8')
-    await write('server/utils/gacha.ts', `${service}\nexport const fixtureExecutor = () => GachaExecutor\n`)
+    await write('server/utils/gacha.ts', `import { FixtureDate as Date } from './fixture-clock'\n${service}\nexport const fixtureExecutor = () => GachaExecutor\n`)
     // The renderer is tested independently. This worker keeps background prefetches local to the fixture.
     await writeFile(join(app, 'render-fixture'), '#!/bin/sh\nprintf GIF89a > "$2"\n', { mode: 0o700 })
-    for (const tier of [4, 5, 6])
+    for (const tier of [3, 4, 5, 6])
       await write(`data/headhunting/bag/drop-${tier}.gif`, 'GIF89a')
     for (const icon of ['operator', 'guaranteed', 'certificate'])
       await write(`data/headhunting/renderer/assets/award/kernel/${icon}.png`, 'fixture')
@@ -71,6 +80,8 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
       operator: { rarity: 4 },
       guaranteed: { rarity: 5 },
       featured: { rarity: 6 },
+      common: { rarity: 3 },
+      char_4105_almond: { rarity: 5 },
     }))
     await write('package.json', '{"type":"module","private":true}')
     await write('app.vue', '<template><div /></template>')
@@ -250,7 +261,7 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
     await pull('寻访十次', 11)
 
     const edited = before.replace(description, 'Edited pull').replace('return sendRecruitmentPack(id, pack)', `if (WidgetExecutor !== fixtureExecutor()) throw new Error('Widget alias changed identity')
-      if (!pack) return sendRecruitmentPack(id, pack)
+      if (!pack || typeof pack === 'string') return sendRecruitmentPack(id, pack)
       const store = storage('data')
       await store.setItem('proof', 'Edited reply')
       return sendRecruitmentPack(id, { ...pack, poolName: String(await store.getItem('proof')) + '\\n' + pack.poolName })`)
@@ -338,13 +349,13 @@ ${edited}`)
 
       // Promote a complete data+art snapshot while this same gateway process is live.
       const catalog = join(app, 'data/catalog')
-      async function activate(name, nextPools) {
+      async function activate(name, nextPools, tables = {}) {
         const generation = join(catalog, name)
         await cp(join(app, 'data/headhunting'), generation, { recursive: true })
         await mkdir(join(generation, 'excel'))
         await writeFile(join(generation, 'excel/gacha_table.json'), JSON.stringify({ gachaPoolClient: nextPools }))
         await writeFile(join(generation, 'gacha_table.json'), JSON.stringify({
-          gachaPoolClient: nextPools.map(client => ({ gachaPoolId: client.gachaPoolId, gachaPoolDetail })),
+          gachaPoolClient: nextPools.map(client => ({ gachaPoolId: client.gachaPoolId, gachaPoolDetail: tables[client.gachaPoolId] ?? gachaPoolDetail })),
         }))
         await symlink(name, join(catalog, 'next'))
         await rename(join(catalog, 'next'), join(catalog, 'current'))
@@ -356,7 +367,7 @@ ${edited}`)
         gachaPoolName: 'New CN Pool',
         openTime: 1,
       }
-      const preload = { ...pool, gachaPoolId: 'future', openTime: Math.floor(Date.now() / 1000) + 86400 }
+      const preload = { ...pool, gachaPoolId: 'future', openTime: beforeLaunch / 1000 + 86400 }
       await mkdir(catalog)
       await activate('first', [first])
       assert.match(await pull('other', 1, 'cn1'), /First CN Pool/)
@@ -366,6 +377,110 @@ ${edited}`)
       assert.match(await pull('other', 2), /New CN Pool/)
       assert.match((await run('other', 'future')).response, /未找到/)
       assert.match(await pull('other', 2, 'cn1'), /First CN Pool/)
+
+      const practiceId = 'practice:jingqi-20261202'
+      const practiceName = '惊奇幻想夜（先行模拟）'
+      const standard = {
+        ...pool,
+        gachaPoolId: 'standard',
+        gachaPoolName: 'Regular CN Pool',
+        gachaRuleType: 'NORMAL',
+        openTime: 2,
+      }
+      const standardTable = {
+        detailInfo: {
+          availCharInfo: {
+            perAvailList: [
+              {
+                rarityRank: 2,
+                totalPercent: 0.4,
+                charIdList: ['common'],
+              },
+              {
+                rarityRank: 3,
+                totalPercent: 0.5,
+                charIdList: ['operator'],
+              },
+              {
+                rarityRank: 4,
+                totalPercent: 0.08,
+                charIdList: ['guaranteed', 'char_4105_almond'],
+              },
+              {
+                rarityRank: 5,
+                totalPercent: 0.02,
+                charIdList: ['featured'],
+              },
+            ],
+          },
+          upCharInfo: { perCharList: [] },
+        },
+      }
+      await activate('standard', [first, newer, standard], { standard: standardTable })
+      const choices = async value => (await fetch(`${api}/autocomplete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: '寻访一次', option: '寻访卡池', value }),
+      })).json()
+      assert.deepEqual(await choices('星星不愿入睡'), [])
+      assert.match((await run('other', practiceId)).response, /先行模拟暂不可用/)
+      await mkdir(join(app, 'data/headhunting-practice'))
+      for (const file of [
+        'practice_morpheus-reveal.png',
+        'practice_morpheus-portrait.png',
+        'practice_roland-reveal.png',
+        'practice_roland-portrait.png',
+      ])
+        await write(`data/headhunting-practice/${file}`, 'fixture')
+      for (const query of ['星星不愿入睡', '惊奇', '莫菲丝', '罗兰', '杏仁']) {
+        assert.deepEqual(await choices(query), [
+          { name: practiceName, value: practiceId },
+        ])
+      }
+
+      const realProgress = () => db.prepare('SELECT * FROM gacha_pools ORDER BY user_id, pool_id').all()
+      const realReceipts = () => db.prepare('SELECT count(*) AS n FROM gacha_packs').get().n
+      const realSelection = () => db.prepare('SELECT * FROM gacha_users ORDER BY user_id').all()
+      const priorState = realProgress()
+      const priorCount = realReceipts()
+      const priorSelection = realSelection()
+      const ten = await run('寻访十次', practiceName)
+      assert.match(ten.response, /非UP干员名单为估算/)
+      assert.match(ten.response, /官方卡池图/)
+      assert.match(ten.response, /先行模拟次数：10$/)
+      assert.match((await run('寻访一次', practiceId)).response, /先行模拟次数：11$/)
+      const original = await run('practice-retry', practiceId)
+      assert.match(original.response, /先行模拟次数：1$/)
+      assert.deepEqual(realProgress(), priorState)
+      assert.deepEqual(realSelection(), priorSelection)
+      assert.equal(realReceipts(), priorCount)
+      const practiceReceipts = () => db.prepare('SELECT * FROM practice_packs ORDER BY owner, counter').all()
+      const issued = practiceReceipts()
+      assert.equal(issued.length, 3)
+      const copies = new Map()
+      for (const receipt of issued.filter(row => row.owner === 'dashboard-preview-user')) {
+        for (const op of JSON.parse(receipt.operators)) {
+          assert.equal(op.copiesBefore, copies.get(op.id) ?? 0)
+          copies.set(op.id, op.copiesBefore + 1)
+        }
+      }
+      assert.match(await pull('other', 3), /First CN Pool/)
+      assert.match(await pull('guest', 1), /Regular CN Pool/)
+
+      // A stale selection cannot fall through to real draws. Issued packs are still replayable.
+      await write('clock', String(Date.parse('2026-12-03T00:00:00+08:00')))
+      dev.kill('SIGKILL')
+      await stopped
+      startBot()
+      await waitForDescription('Edited pull')
+      assert.deepEqual(await choices('星星不愿入睡'), [])
+      assert.ok(!(await choices('')).some(choice => choice.value === practiceId))
+      const countAfterRegularPull = realReceipts()
+      assert.match((await run('寻访一次', practiceId)).response, /先行模拟已结束/)
+      assert.match((await run('寻访十次', practiceName)).response, /先行模拟已结束/)
+      assert.equal((await run('practice-retry', practiceId)).response, original.response)
+      assert.deepEqual(practiceReceipts(), issued)
+      assert.equal(realReceipts(), countAfterRegularPull)
     }
     finally {
       db.close()

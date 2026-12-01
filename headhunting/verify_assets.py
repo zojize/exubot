@@ -6,18 +6,19 @@ import subprocess
 from PIL import Image
 
 from banner_assets import GAME_DATA, read_json, rosters
-from renderer.operator_reveal import OPERATORS, TIMELINE, op_title, render_frame
-from sources import DATA
+from renderer.operator_reveal import TIMELINE, op_title, render_frame
+from sources import DATA, game_operators
 from ten.fan import render_fan
 from ten.summary import render_summary
 
 
 def verify(game_data):
-    banners, eligible, classic = rosters(game_data, read_json(DATA / 'gacha_table.json'), OPERATORS)
+    catalog = game_operators()
+    banners, eligible, classic = rosters(game_data, read_json(DATA / 'gacha_table.json'), catalog)
     characters = read_json(game_data / 'character_table.json')
     groups = {}
-    for char in sorted(OPERATORS):
-        operator = OPERATORS[char]
+    for char in sorted(catalog):
+        operator = catalog[char]
         source = characters.get(char)
         if not operator['line'].strip() or source and (
                 source['name'] != operator['name'] or source['profession'] != operator['class']

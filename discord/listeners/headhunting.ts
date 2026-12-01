@@ -6,6 +6,7 @@ import { advancePack, packButtons, readPackButton } from '../../server/services/
 import { activePackEdits, clearPackEdit, findPack, lockPackEdit, recordPackEdit } from '../../server/services/headhunting/packs'
 import { readCharacters } from '../../server/utils/gacha'
 import { pullMedia } from '../../shared/headhunting/media'
+import { practiceOperatorNames } from '../../shared/headhunting/practice'
 import { recoverPackEdits } from './recoverHeadhunting'
 
 function matchingButton(message: Message, customId: string) {
@@ -74,13 +75,13 @@ async function pressButton(click: ButtonInteraction) {
     }
     const media = await pending
     const fetched = performance.now()
-    let content = packCaption(pack.poolName, operators.length, pack.counter)
+    let content = packCaption(pack.poolName, operators.length, pack.counter, pack.practice)
     if (finished || typeof next === 'number') {
       const characters = readCharacters()
       const shown = finished
         ? operators
         : [operators[next as number]!]
-      const names = shown.map(op => `${characters[op.id]?.name ?? op.id}（${op.rarity}星）`).join('、')
+      const names = shown.map(op => `${practiceOperatorNames[op.id] ?? characters[op.id]?.name ?? op.id}（${op.rarity}星）`).join('、')
       content += `\n${finished
         ? '寻访结果'
         : `第 ${Number(next) + 1} 位 / 共 10 位`} · ${names}`

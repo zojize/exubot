@@ -9,7 +9,9 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { WEEDY_ENDPOINT } from 'prts-widgets/utils/consts'
 import { GachaExecutor } from 'prts-widgets/widgets/GachaSimulatorV2/gacha-utils/base'
 import { GachaRuleType } from 'prts-widgets/widgets/GachaSimulatorV2/gamedata-types'
-import { currentCatalogDirectory, headhuntingAssets } from '../../shared/headhunting/media'
+import { currentCatalogDirectory, headhuntingAssets, practiceMediaReady } from '../../shared/headhunting/media'
+import { buildPracticePool, isPracticeOpen, practicePoolId, practicePoolName, practiceSearchTerms } from '../../shared/headhunting/practice'
+import { drawPracticeOperator } from '../../shared/headhunting/practice-draw'
 
 type CharacterNames = Record<string, { name: string }>
 const bundledExcel = 'data/ArknightsGameResource/gamedata/excel'
@@ -30,17 +32,19 @@ function getGachaDatabase() {
 
   const db = new DatabaseSync('data/gacha.sqlite', { timeout: 750 })
   try {
-    db.exec(`CREATE TABLE IF NOT EXISTS gacha_pools (
-      user_id TEXT NOT NULL, pool_id TEXT NOT NULL, state TEXT NOT NULL CHECK (json_valid(state)),
-      PRIMARY KEY (user_id, pool_id)
-    );
-    CREATE TABLE IF NOT EXISTS gacha_users (
+    db.exec(`CREATE TABLE IF NOT EXISTS gacha_users (
       user_id TEXT PRIMARY KEY NOT NULL, last_pool_id TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS gacha_packs (
-      id TEXT PRIMARY KEY NOT NULL, owner TEXT NOT NULL, pool_id TEXT NOT NULL, pool_name TEXT NOT NULL,
-      counter INTEGER NOT NULL, operators TEXT NOT NULL CHECK (json_valid(operators))
     );`)
+    for (const prefix of ['gacha', 'practice']) {
+      db.exec(`CREATE TABLE IF NOT EXISTS ${prefix}_pools (
+        user_id TEXT NOT NULL, pool_id TEXT NOT NULL, state TEXT NOT NULL CHECK (json_valid(state)),
+        PRIMARY KEY (user_id, pool_id)
+      );
+      CREATE TABLE IF NOT EXISTS ${prefix}_packs (
+        id TEXT PRIMARY KEY NOT NULL, owner TEXT NOT NULL, pool_id TEXT NOT NULL, pool_name TEXT NOT NULL,
+        counter INTEGER NOT NULL, operators TEXT NOT NULL CHECK (json_valid(operators))
+      );`)
+    }
   }
   catch (error) {
     db.close()
@@ -220,15 +224,19 @@ interface GachaPack {
   poolName: string
   counter: number
   operators: HeadhuntingOperator[]
+  practice: boolean
 }
 
 export function findGachaPack(id: string): GachaPack | undefined {
-  const row = getGachaDatabase().prepare(`SELECT owner, pool_id AS poolId, pool_name AS poolName, counter, operators
-    FROM gacha_packs WHERE id = ?`).get(id) as unknown as Omit<GachaPack, 'operators'> & { operators: string } | undefined
+  const row = getGachaDatabase().prepare(`SELECT owner, pool_id AS poolId, pool_name AS poolName, counter, operators, 0 AS practice
+    FROM gacha_packs WHERE id = ?
+    UNION ALL SELECT owner, pool_id, pool_name, counter, operators, 1
+    FROM practice_packs WHERE id = ?`).get(id, id) as unknown as Omit<GachaPack, 'operators' | 'practice'> & { operators: string, practice: number } | undefined
   if (row) {
     return {
       ...row,
       operators: JSON.parse(row.operators),
+      practice: Boolean(row.practice),
     }
   }
 }
@@ -242,22 +250,46 @@ function repeatPack(id: string, owner: string, poolId: string | undefined, count
   return pack
 }
 
+function requestedPractice(poolId?: string) {
+  return poolId === practicePoolId || poolId === practicePoolName
+}
+
+function availablePractice(catalog: Catalog, now: number) {
+  return practiceMediaReady()
+    ? buildPracticePool(catalog, now)
+    : undefined
+}
+
 function selectPool(db: DatabaseSync, catalog: Catalog, userId: string, requested?: string) {
   const tables = catalog.tables
   const now = Date.now() / 1000
+  if (requestedPractice(requested)) {
+    if (!isPracticeOpen(now))
+      return 'practice-ended'
+    return availablePractice(catalog, now) ?? 'practice-unavailable'
+  }
+
   const pools = catalog.clients.filter(pool => pool.openTime <= now)
+  let client: ClientPool | undefined
   if (requested !== undefined) {
     const byId = pools.find(pool => pool.gachaPoolId === requested)
-    if (byId)
-      return tables[byId.gachaPoolId] ? byId : undefined
-    const byName = pools.filter(pool => pool.gachaPoolName === requested && tables[pool.gachaPoolId])
-    return byName.length === 1
-      ? byName[0]
-      : undefined
+    if (byId) {
+      client = byId
+    }
+    else {
+      const byName = pools.filter(pool => pool.gachaPoolName === requested && tables[pool.gachaPoolId])
+      if (byName.length === 1)
+        client = byName[0]
+    }
   }
-  const last = db.prepare('SELECT last_pool_id FROM gacha_users WHERE user_id = ?').get(userId)?.last_pool_id
-  return pools.find(pool => pool.gachaPoolId === last && tables[pool.gachaPoolId])
-    ?? pools.find(pool => tables[pool.gachaPoolId])
+  else {
+    const last = db.prepare('SELECT last_pool_id FROM gacha_users WHERE user_id = ?').get(userId)?.last_pool_id
+    client = pools.find(pool => pool.gachaPoolId === last && tables[pool.gachaPoolId])
+      ?? pools.find(pool => tables[pool.gachaPoolId])
+  }
+  const table = client && tables[client.gachaPoolId]
+  if (client && table)
+    return { client, table }
 }
 
 function restoreState(executor: GachaExecutor, serialized: string) {
@@ -283,18 +315,20 @@ function restoreState(executor: GachaExecutor, serialized: string) {
 }
 
 function drawFromPool(db: DatabaseSync, catalog: Catalog, userId: string, poolId: string | undefined, count: 1 | 10, id: string) {
-  const pool = selectPool(db, catalog, userId, poolId)
-  if (!pool)
-    return
-
-  const executor = new GachaExecutor(catalog.tables[pool.gachaPoolId]!, pool)
-  const saved = db.prepare('SELECT state FROM gacha_pools WHERE user_id = ? AND pool_id = ?').get(userId, pool.gachaPoolId)
+  const selected = selectPool(db, catalog, userId, poolId)
+  if (!selected || typeof selected === 'string')
+    return selected
+  const { client: pool, table } = selected
+  const practice = pool.gachaPoolId === practicePoolId
+  const prefix = practice ? 'practice' : 'gacha'
+  const executor = new GachaExecutor(table, pool)
+  const saved = db.prepare(`SELECT state FROM ${prefix}_pools WHERE user_id = ? AND pool_id = ?`).get(userId, pool.gachaPoolId)
   if (saved)
     restoreState(executor, saved.state as string)
 
   // Pity is per banner. Ownership for the reveal includes pulls on all other banners.
   const elsewhere = db.prepare(`SELECT item.key AS id, SUM(item.value) AS copies
-    FROM gacha_pools AS p, json_each(p.state, '$.results') AS item
+    FROM ${prefix}_pools AS p, json_each(p.state, '$.results') AS item
     WHERE p.user_id = ? AND p.pool_id != ? GROUP BY item.key`).all(userId, pool.gachaPoolId)
   const otherCopies = new Map(elsewhere.map(row => [row.id as string, row.copies as number]))
   const pack: GachaPack = {
@@ -303,9 +337,12 @@ function drawFromPool(db: DatabaseSync, catalog: Catalog, userId: string, poolId
     poolName: pool.gachaPoolName,
     counter: executor.state.counter,
     operators: [],
+    practice,
   }
   for (let i = 0; i < count; i++) {
-    const pull = executor.doGachaOnce()
+    const pull = practice
+      ? drawPracticeOperator(executor.state, table)
+      : executor.doGachaOnce()
     if (!pull)
       return { ...pack, operators: [] }
     pack.operators.push({
@@ -320,14 +357,16 @@ function drawFromPool(db: DatabaseSync, catalog: Catalog, userId: string, poolId
   }
 
   pack.counter = executor.state.counter
-  db.prepare(`INSERT INTO gacha_packs (id, owner, pool_id, pool_name, counter, operators) VALUES (?, ?, ?, ?, ?, ?)`)
+  db.prepare(`INSERT INTO ${prefix}_packs (id, owner, pool_id, pool_name, counter, operators) VALUES (?, ?, ?, ?, ?, ?)`)
     .run(id, userId, pack.poolId, pack.poolName, pack.counter, JSON.stringify(pack.operators))
-  db.prepare(`INSERT INTO gacha_pools (user_id, pool_id, state) VALUES (?, ?, ?)
+  db.prepare(`INSERT INTO ${prefix}_pools (user_id, pool_id, state) VALUES (?, ?, ?)
     ON CONFLICT (user_id, pool_id) DO UPDATE SET state = excluded.state`)
     .run(userId, pack.poolId, JSON.stringify(executor.state))
-  db.prepare(`INSERT INTO gacha_users (user_id, last_pool_id) VALUES (?, ?)
-    ON CONFLICT (user_id) DO UPDATE SET last_pool_id = excluded.last_pool_id`)
-    .run(userId, pack.poolId)
+  if (!practice) {
+    db.prepare(`INSERT INTO gacha_users (user_id, last_pool_id) VALUES (?, ?)
+      ON CONFLICT (user_id) DO UPDATE SET last_pool_id = excluded.last_pool_id`)
+      .run(userId, pack.poolId)
+  }
   return pack
 }
 
@@ -335,6 +374,8 @@ export async function pullGacha(userId: string, poolId: string | undefined, coun
   const previous = repeatPack(id, userId, poolId, count)
   if (previous)
     return previous
+  if (requestedPractice(poolId) && !isPracticeOpen(Date.now() / 1000))
+    return 'practice-ended'
   const catalog = activeCatalog() ?? {
     clients: legacyClients(),
     tables: await getServerTable(),
@@ -369,7 +410,12 @@ export async function searchGachaPool(query: string) {
   const tables = catalog?.tables ?? serverTable
   const choices: { name: string, value: string }[] = []
   const now = Date.now() / 1000
-  for (const { gachaPoolId: id, gachaPoolName: name, openTime } of catalog?.clients ?? legacyClients()) {
+  const clients = catalog?.clients ?? legacyClients()
+  if (tables && isPracticeOpen(now) && practiceSearchTerms.some(term => term.includes(query))
+    && availablePractice({ clients, tables }, now)) {
+    choices.push({ name: practicePoolName, value: practicePoolId })
+  }
+  for (const { gachaPoolId: id, gachaPoolName: name, openTime } of clients) {
     if (openTime > now || !tables?.[id])
       continue
 

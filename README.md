@@ -15,9 +15,9 @@ pnpm test
 
 Set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID` in `.env` to connect the bot to Discord, then run `pnpm dev`. For production, run `pnpm build`, set the same variables in the service environment, and run `pnpm start` from the project directory.
 
-The dice command uses Chrome, ffmpeg, and the online dice renderer. The task and screenshot commands need a connected MAA worker and a writable `data/` directory.
+The dice command uses Chrome, ffmpeg, and the online dice renderer.
 
-The Docker image includes the game tables, Chromium, ffmpeg, Python, and Pillow. Mount a writable `/app/data` for gacha progress, tasks, and screenshots. If mounting the entire directory, include the game data submodule and headhunting media in the mount. To use dice in Docker, run with `--init` and configure the [Chromium sandbox capability](https://pptr.dev/guides/docker).
+The Docker image includes the game tables, Chromium, ffmpeg, Python, and Pillow. Mount a writable `/app/data` to persist recruitment progress. If mounting the entire directory, include the game data submodule and headhunting media in the mount. To use dice in Docker, run with `--init` and configure the [Chromium sandbox capability](https://pptr.dev/guides/docker).
 
 ### Headhunting animation
 
@@ -31,6 +31,18 @@ python3 headhunting/verify_assets.py
 ```
 
 Deploy `headhunting/` and the seed bundle in `data/headhunting/` beside `.output/`. For Docker, mount the seed bundle read-only at `/app/data/headhunting`. Use `EXUBOT_HEADHUNTING_ASSETS` for a different seed location and `EXUBOT_HEADHUNTING_PYTHON` for a specific renderer interpreter.
+
+### Pre-launch practice pulls
+
+Players can select `惊奇幻想夜（先行模拟）` in either recruitment command until December 2, 2026 at 12:00 Beijing time. Its featured operators and rate-ups follow [Hypergryph’s announcement](https://ak.hypergryph.com/news/4913.html). Its off-banner operators come from the latest verified standard roster. Practice has its own count, pity, and collection. Leaving the banner option blank continues the player's regular banner.
+
+To enable the preview, install the official promotional artwork on the bot host:
+
+```sh
+python3 headhunting/provision_practice.py data/headhunting-practice
+```
+
+Keep this directory with the bot so players can reopen saved practice packs after launch. For a custom location, set `EXUBOT_HEADHUNTING_PRACTICE_ASSETS` to its absolute path.
 
 ### Keep CN recruitment data current
 
