@@ -15,6 +15,12 @@ FRAMING = {
     "practice_roland": ((400, 432, 898, 1472), (633, 601), 0.47),
 }
 
+# Eye height and illustration scale in the 184 × 369 ten-pull portrait.
+LINEUP_FRAMING = {
+    "practice_morpheus": (135, 1.16),
+    "practice_roland": (131, 1.17),
+}
+
 
 @lru_cache(maxsize=4)
 def image(key, kind):
@@ -39,9 +45,9 @@ def figure(key):
 
 @lru_cache(maxsize=2)
 def portrait(key):
-    # Match the native 184 × 369 portrait before ten.summary applies its column crop.
     canvas = Image.new("RGBA", (184, 369))
-    art, x, y = place_eyes(key, (91, 139), FRAMING[key][2] * 1.95)
+    eye_y, scale = LINEUP_FRAMING[key]
+    art, x, y = place_eyes(key, (91, eye_y), scale)
     canvas.alpha_composite(art, (x, y))
     return canvas
 
