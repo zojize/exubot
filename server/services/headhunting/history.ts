@@ -108,19 +108,51 @@ interface GradeStats {
 
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
 
+const grades = {
+  early: {
+    timingOnly: '欧气满满',
+    high: '双层至尊欧皇',
+    medium: '歪打正着的欧皇',
+    low: '歪打正着的欧皇',
+  },
+  typical: {
+    timingOnly: '稳扎稳打',
+    high: '欧气满满',
+    medium: '薛定谔的欧洲人',
+    low: '脱欧入非',
+  },
+  late: {
+    timingOnly: '厚积薄发',
+    high: '厚积薄发',
+    medium: '脱欧入非',
+    low: '面目全非',
+  },
+} as const
+
 export function historyGrade(stats: GradeStats) {
   if (stats.completed < 3)
     return { grade: '记录积累中', ratingReason: '完整六星间隔不足 3 次' }
   const average = stats.waits / stats.completed
   const reason = `六星平均 ${number.format(average)} 抽（${number.format(stats.completed)} 次完整间隔）`
-  if (average <= 35 && stats.rated >= 5 && stats.rated * 5 >= stats.eligible * 4 && stats.missed * 10 >= stats.rated * 3) {
-    return { grade: '歪打正着的欧皇', ratingReason: `${reason} · 歪 ${stats.missed}/${stats.rated}` }
-  }
-  if (average <= 35)
-    return { grade: '欧气满满', ratingReason: reason }
-  if (average <= 55)
-    return { grade: '稳扎稳打', ratingReason: reason }
-  return { grade: '厚积薄发', ratingReason: reason }
+  const band = average <= 35
+    ? grades.early
+    : average <= 55
+      ? grades.typical
+      : grades.late
+  if (stats.rated < 5 || stats.rated * 5 < stats.eligible * 4)
+    return { grade: band.timingOnly, ratingReason: reason }
+
+  const hits = stats.rated - stats.missed
+  const hitRate = hits / stats.rated
+  const rateBand = hitRate > 0.7
+    ? 'high'
+    : hitRate < 0.4
+      ? 'low'
+      : 'medium'
+  const grade = average <= 25 && hitRate >= 0.9
+    ? '传说级欧皇'
+    : band[rateBand]
+  return { grade, ratingReason: `${reason} · UP ${number.format(hits)}/${number.format(stats.rated)}` }
 }
 
 function zeroCounts(): Record<Rarity, number> {
@@ -147,13 +179,8 @@ function bannerHistory(db: DatabaseSync, actor: HistoryActor, pool: Pool, operat
   let multiSixTens = 0
   let featured = 0
   let offBanner = 0
-  const stats: GradeStats = {
-    completed: 0,
-    waits: 0,
-    eligible: 0,
-    rated: 0,
-    missed: 0,
-  }
+  let completed = 0
+  let waits = 0
   const recent: SixStar[] = []
   for (const pack of packs) {
     const operators: { id: string, rarity: Rarity, featured?: boolean | null }[] = JSON.parse(String(pack.operators))
@@ -189,13 +216,8 @@ function bannerHistory(db: DatabaseSync, actor: HistoryActor, pool: Pool, operat
       if (up === false)
         offBanner++
       if (wait !== undefined) {
-        stats.completed++
-        stats.waits += wait
-        if (up !== undefined) {
-          stats.rated++
-          if (!up)
-            stats.missed++
-        }
+        completed++
+        waits += wait
       }
       recent.push({
         id: op.id,
@@ -212,8 +234,9 @@ function bannerHistory(db: DatabaseSync, actor: HistoryActor, pool: Pool, operat
   }
   const unclassified = state.counter - rarities.reduce((sum, rarity) => sum + counts[rarity], 0)
   // Unlogged/unclassified draws cannot improve the proportion with verifiable UP status.
-  stats.eligible = metadata.featuredSixStars?.size === 0
-    ? featured + offBanner
+  const rated = featured + offBanner
+  const eligible = metadata.featuredSixStars?.size === 0
+    ? rated
     : counts[6] + unclassified
   return {
     name: pool.name,
@@ -226,7 +249,13 @@ function bannerHistory(db: DatabaseSync, actor: HistoryActor, pool: Pool, operat
     multiSixTens,
     featured,
     offBanner,
-    stats,
+    stats: {
+      completed,
+      waits,
+      eligible,
+      rated,
+      missed: offBanner,
+    },
   }
 }
 
