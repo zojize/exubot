@@ -15,9 +15,9 @@ pnpm test
 
 Set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID` in `.env` to connect the bot to Discord, then run `pnpm dev`. For production, run `pnpm build`, set the same variables in the service environment, and run `pnpm start` from the project directory.
 
-The dice command uses Chrome, ffmpeg, and the online dice renderer. The task and screenshot commands need a connected MAA worker and a writable `data/` directory.
+The dice command uses Chrome, ffmpeg, and the online dice renderer.
 
-The Docker image includes the game tables, Chromium, ffmpeg, Python, and Pillow. Mount a writable `/app/data` for gacha progress, tasks, and screenshots. If mounting the entire directory, include the game data submodule and headhunting media in the mount. To use dice in Docker, run with `--init` and configure the [Chromium sandbox capability](https://pptr.dev/guides/docker).
+The Docker image includes the game tables, Chromium, ffmpeg, Python, and Pillow. Mount a writable `/app/data` to persist recruitment progress. If mounting the entire directory, include the game data submodule and headhunting media in the mount. To use dice in Docker, run with `--init` and configure the [Chromium sandbox capability](https://pptr.dev/guides/docker).
 
 ### Headhunting animation
 
