@@ -101,7 +101,7 @@ esac
     await write('data/headhunting/renderer/operators.json', JSON.stringify({
       operator: { rarity: 4 },
       guaranteed: { rarity: 5 },
-      featured: { rarity: 6 },
+      featured: { name: '莫菲丝', rarity: 6 },
       common: { rarity: 3 },
       char_4105_almond: { rarity: 5 },
     }))
@@ -538,13 +538,13 @@ ${edited}`)
       assert.match(await pull('other', 3), /First CN Pool/)
       assert.match(await pull('guest', 1), /Regular CN Pool/)
 
-      const officialId = 'SINGLE_80_fixture'
+      const officialId = 'SINGLE_80_0_1'
       const official = {
         ...pool,
         gachaPoolId: officialId,
         gachaPoolName: practiceName,
         gachaRuleType: 'SINGLE',
-        openTime: Date.parse('2026-12-02T12:00:00+08:00') / 1000,
+        openTime: 1796166000, // The CN client lists 07:00, five hours before the announced launch.
       }
       const officialTable = structuredClone(standardTable)
       officialTable.detailInfo.upCharInfo.perCharList.push({
@@ -556,16 +556,19 @@ ${edited}`)
       const bannerPools = [first, newer, standard, official]
       const completed = { standard: standardTable, [officialId]: officialTable }
       await activate('before-open', bannerPools, completed)
+      await write('clock', String(Date.parse('2026-12-02T11:59:59+08:00')))
       assert.deepEqual(await choices(practiceName), [
         { name: practiceName, value: practiceId },
       ])
+      assert.deepEqual(await choices(officialId), [])
       assert.match((await run('other', officialId)).response, /未找到/)
+      assert.match(await pull('guild-a', 1), /Regular CN Pool/)
 
       // An opened banner with missing artwork must keep the existing selection usable.
       const incomplete = structuredClone(officialTable)
       incomplete.detailInfo.availCharInfo.perAvailList[0].charIdList.push('unrenderable')
       await activate('sync-gap', bannerPools, { ...completed, [officialId]: incomplete })
-      await write('clock', String(Date.parse('2026-12-03T00:00:00+08:00')))
+      await write('clock', String(Date.parse('2026-12-02T12:00:00+08:00')))
       assert.deepEqual(await choices(eventName), [
         { name: practiceName, value: practiceId },
       ])
@@ -575,9 +578,16 @@ ${edited}`)
 
       // A catalog can contain the operator art before the published featured rates.
       await activate('without-rate-up', bannerPools, { ...completed, [officialId]: standardTable })
+      const releasedRosterPath = join(catalog, 'without-rate-up/renderer/operators.json')
+      const releasedOperators = JSON.parse(await readFile(releasedRosterPath, 'utf8'))
+      releasedOperators.char_4152_morphs = { name: '莫菲丝', rarity: 6, class: 'CASTER' }
+      releasedOperators.char_4240_roland = { name: '罗兰', rarity: 5, class: 'SNIPER' }
+      await writeFile(releasedRosterPath, JSON.stringify(releasedOperators))
+      await rename(join(app, 'data/headhunting-practice'), join(app, 'data/old-promo'))
       assert.deepEqual(await choices(eventName), [
         { name: practiceName, value: practiceId },
       ])
+      await rename(join(app, 'data/old-promo'), join(app, 'data/headhunting-practice'))
 
       // A complete snapshot takes over both public names. Private selections cannot charge it.
       await activate('published', bannerPools, completed)
@@ -586,6 +596,7 @@ ${edited}`)
           { name: practiceName, value: officialId },
         ])
       }
+      assert.deepEqual((await choices('莫菲丝')).map(choice => choice.value), [officialId])
       assert.ok(!(await choices('')).some(choice => choice.value === practiceId))
       for (const selection of [practiceId, previousName]) {
         assert.match((await run('other', selection)).response, /请重新选择寻访卡池/)
@@ -595,12 +606,16 @@ ${edited}`)
       assert.equal(realReceipts(), regularAfterPull)
       await pull('寻访一次', 1, eventName)
       await pull('寻访十次', 11, practiceName)
-      assert.equal(JSON.parse(progress.get('dashboard-preview-user', officialId).state).counter, 11)
+      await pull('寻访一次', 12, officialId)
+      assert.match(await pull('寻访一次', 13), /惊奇幻想夜/)
+      assert.match(await pull('guild-b', 1), /惊奇幻想夜/)
+      assert.equal(JSON.parse(progress.get('dashboard-preview-user', officialId).state).counter, 13)
       assert.deepEqual(practiceReceipts(), beforeHandoff)
 
       // The local roster expires at the event's closing time, even without a new snapshot.
       await write('clock', String(Date.parse('2026-12-16T04:00:00+08:00')))
-      await activate('after-event', [first, newer, standard], { standard: standardTable })
+      const otherEdition = { ...official, gachaPoolId: 'other-edition', openTime: official.openTime + 86400 }
+      await activate('after-event', [first, newer, standard, otherEdition], { standard: standardTable, [otherEdition.gachaPoolId]: officialTable })
       assert.deepEqual(await choices(eventName), [])
       assert.match((await run('other', practiceId)).response, /请重新选择寻访卡池/)
       assert.equal((await run('practice-retry', practiceId)).response, original.response)

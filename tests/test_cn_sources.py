@@ -53,11 +53,19 @@ class SourceTest(unittest.TestCase):
         self.assertEqual(json.loads((self.stage / 'excel/character_table.json').read_text())['char_6_operator']['rarity'], 5)
         self.assertEqual(self.run_stage(now=251)['latestPoolId'], 'FUTURE')
 
-    def test_missing_odds_for_opened_banner_hold_the_release(self):
+    def test_late_draw_table_delays_only_that_banner_and_joins_on_retry(self):
         self.client += [dict(self.pool, gachaPoolId='NEXT', openTime=250)]
-        self.assertEqual(self.run_stage()['bannerCount'], 1)
-        with self.assertRaisesRegex(ValueError, 'NEXT.*opened without'):
-            self.run_stage(now=250)
+        for now in (200, 251):
+            report = self.run_stage(now=now)
+            self.assertEqual(report['pendingPoolIds'], ['NEXT'])
+            self.assertEqual(report['latestPoolId'], 'A')
+            for path in ('excel/gacha_table.json', 'gacha_table.json'):
+                installed = json.loads((self.stage / path).read_text())['gachaPoolClient']
+                self.assertEqual([p['gachaPoolId'] for p in installed], ['A'])
+        self.servers.append(dict(self.servers[0], gachaPoolId='NEXT'))
+        report = self.run_stage(now=251)
+        self.assertEqual(report['pendingPoolIds'], [])
+        self.assertEqual(report['latestPoolId'], 'NEXT')
 
     def test_bad_rate_up_missing_operator_and_unusable_asset_name(self):
         detail = copy.deepcopy(self.detail)

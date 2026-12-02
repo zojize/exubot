@@ -142,6 +142,7 @@ def materialize_sources(inputs, candidate, *, now=None):
     server = indexed(json.loads(inputs.details)['gachaPoolClient'], 'gachaPoolId')
 
     selected = []
+    pending = []
     excluded = {}
     for key, pool in clients.items():
         rule = pool['gachaRuleType']
@@ -154,9 +155,9 @@ def materialize_sources(inputs, candidate, *, now=None):
         if type(pool['openTime']) is not int or type(pool['endTime']) is not int or pool['endTime'] <= pool['openTime']:
             raise ValueError(f'{key}: invalid banner opening or closing time')
         if key not in server:
-            if pool['openTime'] > now:
-                continue  # The client can preload a banner before the server publishes its odds.
-            raise ValueError(f'{key}: CN banner has opened without a published draw table')
+            # Client releases and full draw tables are published independently.
+            pending.append(key)
+            continue
         validate_pool(key, server[key]['gachaPoolDetail']['detailInfo'], chars)
         selected.append(pool)
     opened = [p for p in selected if p['openTime'] <= now]
@@ -176,4 +177,4 @@ def materialize_sources(inputs, candidate, *, now=None):
             'clientTableSha256': {k: sha256(v).hexdigest() for k, v in tables.items()},
             'latestPoolId': newest['gachaPoolId'], 'latestOpenTime': newest['openTime'],
             'latestEndTime': newest['endTime'], 'activePoolIds': active,
-            'bannerCount': len(selected), 'unsupportedRules': excluded}
+            'bannerCount': len(selected), 'pendingPoolIds': pending, 'unsupportedRules': excluded}

@@ -6,7 +6,7 @@ import re
 from tempfile import NamedTemporaryFile
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote
+from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 REPO = 'ArknightsAssets/ArknightsAssets2'
@@ -78,6 +78,33 @@ def game_image(cache, revision, path, sha):
     def blob(data):
         return sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest()
     return cached(cache, commit_id(sha), url, blob)
+
+
+def wiki_files(titles):
+    """Resolve missing game exports to published PNG URLs and content hashes on PRTS."""
+    titles = sorted(set(titles))
+    found = {}
+    for offset in range(0, len(titles), 50):
+        batch = titles[offset:offset + 50]
+        query = urlencode({'action': 'query', 'format': 'json', 'formatversion': 2,
+                           'titles': '|'.join('File:' + name for name in batch),
+                           'prop': 'imageinfo', 'iiprop': 'url|mime|sha1'})
+        pages = json.loads(fetch('https://prts.wiki/api.php?' + query))['query']['pages']
+        for page in pages:
+            title = page['title'].split(':', 1)[-1].replace(' ', '_')
+            info = page.get('imageinfo')
+            if title not in batch or not info:
+                continue
+            file = info[0]
+            url = urlsplit(file['url'])
+            if url.scheme != 'https' or url.netloc != 'media.prts.wiki' or file['mime'] != 'image/png':
+                raise ValueError(f'Unexpected PRTS image source for {title}')
+            found[title] = (file['url'], commit_id(file['sha1']))
+    return found
+
+
+def wiki_image(cache, url, sha):
+    return cached(cache, 'prts-' + sha, url, lambda data: 'prts-' + sha1(data).hexdigest())
 
 
 def font_file(cache, key):

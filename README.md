@@ -56,13 +56,13 @@ Deploy `headhunting/` and the seed bundle in `data/headhunting/` beside `.output
 
 Select `惊奇幻想夜` in `寻访卡池`, or search for the event `星星不愿入睡`. [Featured operators and rates](https://ak.hypergryph.com/news/4913.html)
 
-Install the artwork for 莫菲丝 and 罗兰 on the bot host.
+The CN catalog supplies the game illustrations for 莫菲丝 and 罗兰, including when reopening older packs. On a host that only has the original seed bundle, run this command to install the promotional artwork for saved packs.
 
 ```sh
 python3 headhunting/provision_practice.py data/headhunting-practice
 ```
 
-Saved packs use the synced game artwork when it becomes available. Set `EXUBOT_HEADHUNTING_PRACTICE_ASSETS` to its directory if you install it elsewhere.
+Set `EXUBOT_HEADHUNTING_PRACTICE_ASSETS` if you install those files elsewhere. Draws on the released banner use its own history and pity.
 
 ### Keep CN recruitment data current
 
@@ -74,9 +74,9 @@ python3 -m venv .venv-cn
 .venv-cn/bin/python headhunting/sync_cn.py --store data/catalog --seed data/headhunting
 ```
 
-Schedule the last command every six hours with launchd or cron, using absolute paths for the interpreter, script, store, and seed. The updater reads public CN game tables, PRTS draw rates, and operator artwork without Discord credentials. Keep its catalog directory on persistent storage. When running Exubot in Docker, mount that directory read-only at `/app/data/catalog`. Set `EXUBOT_CN_STORE` on the bot if you use another location.
+Schedule the last command every six hours with launchd or cron, using absolute paths for the interpreter, script, store, and seed. Reinstall `requirements-sync.txt` in the scheduled job’s environment when upgrading. The updater reads public CN game tables, PRTS draw rates, and operator artwork without Discord credentials. If the artwork mirror is behind, it can fetch verified PRTS illustrations and portraits and the original recruitment-token sprites from the CN client. Keep its catalog directory on persistent storage. When running Exubot in Docker, mount that directory read-only at `/app/data/catalog`. Set `EXUBOT_CN_STORE` on the bot if you use another location.
 
-Each update verifies the artwork before activating the new catalog. Exubot picks it up on the next command, without restarting. If a download or render check fails, the current catalog stays active and the next scheduled run retries. Future banners become selectable at their CN opening time. The active catalog’s `current/manifest.json` records the source revisions, banner count, and any special rules the simulator does not support.
+Each update verifies the artwork before activating the new catalog. Exubot picks it up on the next command, without restarting. If a download or render check fails, the current catalog stays active and the next scheduled run retries. A new banner becomes selectable once it opens and its full draw table is published. Its artwork can arrive earlier. In `current/manifest.json`, `sources.pendingPoolIds` lists banners waiting for draw tables and `sources.unsupportedRules` lists special rules the simulator does not support.
 
 ## Acknowledgement
 

@@ -1,5 +1,7 @@
 """Synchronize operator media into an unpublished, independently writable CN catalog."""
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from functools import partial
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -10,12 +12,22 @@ from tempfile import TemporaryDirectory
 from PIL import Image
 
 from banner_assets import read_json, rosters
-from cn_art_source import FONTS, PREVIEW_REVISION, art_revision, font_file, game_image, game_index
+from cn_art_source import FONTS, PREVIEW_REVISION, art_revision, font_file, game_image, game_index, wiki_files, wiki_image
 from operator_titles import build as build_titles
 
 CLASSES = dict(PIONEER='先锋', WARRIOR='近卫', TANK='重装', SNIPER='狙击', CASTER='术师',
                MEDIC='医疗', SUPPORT='辅助', SPECIAL='特种')
 KERNEL_BASELINE = '727b9742c9f09db96e5365edfda5188752a8ab5e'
+
+
+@dataclass(frozen=True)
+class Sprite:
+    path: str | None
+    git_sha: str | None
+    kind: str
+    seeded: bool
+    wiki_title: str | None
+    item_id: str | None
 
 
 def write_json(path, data):
@@ -71,6 +83,8 @@ def placement(figure, portrait):
 
 def apply_art(source, output, kind):
     with Image.open(source) as file:
+        if file.format != 'PNG':
+            raise ValueError(f'Expected a PNG sprite for {output.name}')
         sprite = file.convert('RGBA')
     bounds = sprite.getchannel('A').getbbox()
     if not bounds:
@@ -84,6 +98,29 @@ def apply_art(source, output, kind):
         sprite.save(output, lossless=True)
     else:
         sprite.save(output, compress_level=4)
+
+
+def image_source(cache, revision, path, git_sha, wiki_file=None, publisher_item=None):
+    if git_sha:
+        return git_sha, partial(game_image, cache, revision, path, git_sha)
+    if wiki_file:
+        url, digest = wiki_file
+        return 'prts:' + digest, partial(wiki_image, cache, url, digest)
+    if publisher_item:
+        source_id, local = publisher_item
+        return source_id, lambda: local
+
+
+def prepare_image(dest, kind, source, previous, seeded=False):
+    if not source:
+        raise ValueError(f'Missing CN {kind} for {dest.name}')
+    source_id, load = source
+    installed = hash_file(dest) if dest.is_file() else None
+    if installed and (previous == [source_id, installed] or (not previous and seeded)):
+        return [source_id, installed], False
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    apply_art(load(), dest, kind)
+    return [source_id, hash_file(dest)], True
 
 
 def sync_art(candidate: Path, revision: str, cache: Path | None = None):
@@ -111,13 +148,13 @@ def sync_art(candidate: Path, revision: str, cache: Path | None = None):
     by_item = {Path(p).stem: p for p in index if p.startswith('items/icons/') and p.endswith('.png')}
     positions = read_json(renderer / 'positions.json')
     jobs = {}
-    def add(relative, source, kind, *, seeded=False):
-        if not source or source not in index:
+    def add(relative, source, kind, *, seeded=False, wiki=None, item_id=None):
+        if source not in index and not wiki:
             raise ValueError(f'Missing CN source for {relative}')
-        expected = index[source]
+        expected = index.get(source)
         seeded_by = kernel_old if kind == 'kernel' else old
-        same_source = seeded and expected == seeded_by.get(source)
-        jobs[relative] = (source, expected, kind, same_source)
+        same_source = seeded and expected is not None and expected == seeded_by.get(source)
+        jobs[relative] = Sprite(source, expected, kind, same_source, wiki, item_id)
 
     obtainable = {
         key for key, record in characters.items()
@@ -141,26 +178,33 @@ def sync_art(candidate: Path, revision: str, cache: Path | None = None):
         base = f'characters/{key}/{key}_1'
         figure = base + 'b.png' if base + 'b.png' in index else base + '.png'
         seeded = key in previous_ids
-        add(key + '.png', figure, 'figure', seeded=seeded)
-        add(f'portraits/{key}.png', f'charportraits/{key}_1.png', 'portrait', seeded=seeded)
+        name = record['name']
+        add(key + '.png', figure, 'figure', seeded=seeded, wiki=f'立绘_{name}_1.png')
+        add(f'portraits/{key}.png', f'charportraits/{key}_1.png', 'portrait', seeded=seeded,
+            wiki=f'半身像_{name}_1.png')
         item = record.get('potentialItemId')
         if key in eligible or item:
-            add(f'award/{key}.png', by_item.get(item), 'token', seeded=seeded)
+            add(f'award/{key}.png', by_item.get(item), 'token', seeded=seeded,
+                wiki=f'道具_{name}的信物.png', item_id=item)
         item = record.get('classicPotentialItemId')
         if key in classic or item:
-            add(f'award/kernel/{key}.png', by_item.get(item), 'kernel', seeded=seeded)
+            add(f'award/kernel/{key}.png', by_item.get(item), 'kernel', seeded=seeded,
+                wiki=f'道具_{name}的中坚信物.png', item_id=item)
     add('award/kernel/certificate.png', by_item['classic_normal_ticket'], 'kernel', seeded=True)
 
+    wiki = wiki_files(job.wiki_title for job in jobs.values() if job.wiki_title and not job.git_sha)
+    missing_items = {job.item_id for job in jobs.values()
+                     if job.item_id and not job.git_sha and job.wiki_title not in wiki}
+    from hg_item_assets import official_tokens
+    publisher_items = official_tokens(cache, missing_items)
+
     def prepare(spec):
-        relative, (src, sha, kind, seeded) = spec
-        dest = assets / relative
-        installed = hash_file(dest) if dest.is_file() else None
-        previous = prior.get('images', {}).get(relative)
-        if installed and ((previous == [sha, installed]) or (not previous and seeded)):
-            return relative, [sha, installed], False
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        apply_art(game_image(cache, revision, src, sha), dest, kind)
-        return relative, [sha, hash_file(dest)], True
+        relative, job = spec
+        source = image_source(cache, revision, job.path, job.git_sha,
+                              wiki.get(job.wiki_title), publisher_items.get(job.item_id))
+        entry, changed = prepare_image(assets / relative, job.kind, source,
+                                       prior.get('images', {}).get(relative), job.seeded)
+        return relative, entry, changed
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         prepared = list(pool.map(prepare, jobs.items()))
@@ -195,7 +239,8 @@ def sync_art(candidate: Path, revision: str, cache: Path | None = None):
         f'Pool odds and rosters come from [PRTS](https://weedy.prts.wiki/gacha_table.json). '
         f'The bundled pool table has SHA-256 `{pool_hash}`.\n\n'
         f'Character illustrations, portraits, faction emblems, and individual tokens come from the '
-        f'[CN game art export](https://github.com/ArknightsAssets/ArknightsAssets2/tree/{revision}/assets/dyn/arts). '
+        f'[CN game art export](https://github.com/ArknightsAssets/ArknightsAssets2/tree/{revision}/assets/dyn/arts), '
+        '[PRTS](https://prts.wiki/), and the [official CN game resources](https://ak.hypergryph.com/). '
         f'The [kernel reward table](https://raw.githubusercontent.com/ArknightsAssets/ArknightsAssets2/{revision}/'
         'assets/dyn/arts/ui/%5Buc%5Dclassicgachapool/imagetypepart/image_type_classic_shd_rule.png) '
         'lists certificate rewards. Game artwork belongs to Hypergryph.\n',
