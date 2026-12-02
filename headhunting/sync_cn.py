@@ -110,6 +110,8 @@ def update(store, seed, cache=None):
                 os.utime(previous)  # Retain the retired files while in-flight renders finish.
             os.replace(link, pointer)
         print(f'Activated CN catalog {fingerprint}: {sources.get("latestPoolId")}', flush=True)
+        if sources.get('pendingPoolIds'):
+            print('Waiting for published draw tables: ' + ', '.join(sources['pendingPoolIds']), flush=True)
         prune(generations, {target, previous})
 
 

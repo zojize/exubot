@@ -12,7 +12,7 @@ import { GachaExecutor } from 'prts-widgets/widgets/GachaSimulatorV2/gacha-utils
 import { GachaRuleType } from 'prts-widgets/widgets/GachaSimulatorV2/gamedata-types'
 import { currentCatalogDirectory, headhuntingAssets, practiceMediaReady } from '../../shared/headhunting/media'
 import { poolHistoryMetadata } from '../../shared/headhunting/pool-history'
-import { buildPracticePool, isEventPoolName, officialEventPool, practiceEventName, practiceFeaturedSixStars, practicePoolId, practicePoolName, practiceSearchTerms, previousPracticeName } from '../../shared/headhunting/practice'
+import { buildPracticePool, isEventPoolName, officialEventPool, practiceEventName, practiceFeaturedSixStars, practicePoolId, practicePoolName, practiceSearchTerms, previousPracticeName, recruitmentOpenTime } from '../../shared/headhunting/practice'
 import { drawSingleFeatureOperator, restoreSingleFeatureGuarantee, supportsSingleFeaturePool } from '../../shared/headhunting/single-feature-draw'
 import { gachaScope, getGachaDatabase } from './gacha-database'
 
@@ -58,6 +58,7 @@ const cacheDuration = 24 * 60 * 60 * 1000
 interface Catalog {
   clients: ClientPool[]
   tables: ServerTable
+  characters?: CharacterNames
 }
 let managed: (Catalog & { directory: string, characters: CharacterNames }) | undefined
 let bundledClients: ClientPool[] | undefined
@@ -204,6 +205,7 @@ function readClientPools(excel: string) {
   const { gachaPoolClient }: { gachaPoolClient: ClientPool[] } = JSON.parse(data)
   const nameCounts = new Map<string, number>()
   for (const pool of gachaPoolClient) {
+    pool.openTime = recruitmentOpenTime(pool)
     if (typeof pool.gachaRuleType === 'number')
       pool.gachaRuleType = numericRules[pool.gachaRuleType]!
     if (pool.gachaPoolName === '适合多种场合的强力干员') {
@@ -276,9 +278,12 @@ function repeatPack(id: string, scope: string, owner: string, poolId: string | u
 }
 
 function availablePractice(catalog: Catalog, now: number) {
-  return practiceMediaReady()
-    ? buildPracticePool(catalog, now)
-    : undefined
+  const practice = buildPracticePool(catalog, now)
+  if (!practice)
+    return
+  const characters = catalog.characters
+  if ((characters?.char_4152_morphs && characters.char_4240_roland) || practiceMediaReady())
+    return practice
 }
 
 function selectPool(db: DatabaseSync, catalog: Catalog, scope: string, userId: string, requested?: string) {
@@ -458,7 +463,7 @@ export async function searchGachaPool(query: string) {
   const now = Date.now() / 1000
   const clients = catalog?.clients ?? legacyClients()
   if (tables && practiceSearchTerms.some(term => term.includes(query))
-    && availablePractice({ clients, tables }, now)) {
+    && availablePractice({ clients, tables, characters: catalog?.characters }, now)) {
     choices.push({ name: practicePoolName, value: practicePoolId })
   }
   const event = query && practiceEventName.includes(query) && tables

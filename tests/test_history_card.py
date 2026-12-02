@@ -30,6 +30,17 @@ def report(total=329):
 
 
 class HistoryCardTests(unittest.TestCase):
+    def test_saved_preview_six_star_uses_its_released_portrait(self):
+        with tempfile.TemporaryDirectory() as root:
+            assets = Path(root)
+            portraits = assets / 'renderer/assets/portraits'
+            portraits.mkdir(parents=True)
+            key = 'char_4152_morphs'
+            Image.new('RGBA', (180, 360), 'green').save(portraits / (key + '.png'))
+            catalog = {key: {'name': '莫菲丝', 'rarity': 6, 'class': 'CASTER'}}
+            with patch('sources.game_operators', return_value=catalog):
+                self.assertEqual(card.portrait(assets, 'practice_morpheus').getpixel((24, 24)), (0, 128, 0, 255))
+
     def test_first_pull_renders_with_system_font_and_no_portraits(self):
         with tempfile.TemporaryDirectory() as empty:
             data = {"total": 1, "counts": {"3": 1}, "banners": [

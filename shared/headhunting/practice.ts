@@ -4,6 +4,7 @@ import { GachaRuleType } from 'prts-widgets/widgets/GachaSimulatorV2/gamedata-ty
 
 // Recruitment notice and published rates: https://ak.hypergryph.com/news/4913.html
 export const practicePoolId = 'practice:jingqi-20261202'
+const officialPoolId = 'SINGLE_80_0_1'
 export const practicePoolName = '惊奇幻想夜'
 export const practiceEventName = '星星不愿入睡'
 // Older Discord selections carry this display name or the private pool ID.
@@ -50,11 +51,16 @@ export function isEventPoolName(name: string) {
   return name === practicePoolName || name.startsWith(`${practicePoolName} (`)
 }
 
+export function recruitmentOpenTime(pool: ClientPool) {
+  // The CN client lists the maintenance preload at 07:00 for this edition.
+  return pool.gachaPoolId === officialPoolId
+    ? Math.max(opensAt, pool.openTime)
+    : pool.openTime
+}
+
 export function officialEventPool(catalog: Catalog, now: number) {
-  return catalog.clients.find(pool =>
-    pool.openTime >= opensAt && pool.openTime < closesAt && pool.openTime <= now
-    && isEventPoolName(pool.gachaPoolName)
-    && catalog.tables[pool.gachaPoolId])
+  if (catalog.tables[officialPoolId])
+    return catalog.clients.find(pool => pool.gachaPoolId === officialPoolId && recruitmentOpenTime(pool) <= now)
 }
 
 export function buildPracticePool(catalog: Catalog, nowSeconds: number) {

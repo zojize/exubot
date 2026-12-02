@@ -10,6 +10,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 import practice_art
+from sources import artwork_id
 
 WIDTH = 760
 MARGIN = 26
@@ -107,11 +108,12 @@ def rate_up_line(category):
 def portrait(assets, key):
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key):
         return
-    path = assets / "renderer/assets/portraits" / (key + ".png")
     try:
+        key = artwork_id(key)
         if key in practice_art.FRAMING:
             image = practice_art.portrait(key)
         else:
+            path = assets / "renderer/assets/portraits" / (key + ".png")
             with Image.open(path) as source:
                 image = source.convert("RGBA")
     except (ValueError, OSError):
