@@ -19,11 +19,14 @@ export default defineSlashCommand(async (n: integer) => {
     max: 6,
   })
 
-  await useInteraction()!.deferReply()
-  const { animationGif, rollResult } = await getDiceRollAnimationGif(n)
-  return reply
-    .file(animationGif)
-    .send(`投掷了 ${n} 个骰子，结果是：${rollResult}`)
+  const { t } = useDiscordI18n()
+  const roll = await getDiceRollAnimationGif(n).catch((error) => {
+    console.error('Dice animation failed', error)
+  })
+  if (!roll)
+    return t('diceFailed')
+  return reply.file(roll.animationGif)
+    .send(t('dice', { count: n, result: roll.rollResult }, n))
 })
 
 async function getDiceRollAnimationGif(n: number) {

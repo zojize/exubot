@@ -1,4 +1,5 @@
 import type { Buffer } from 'node:buffer'
+import type { Language } from './language'
 import { performance } from 'node:perf_hooks'
 
 export interface HeadhuntingOperator {
@@ -11,7 +12,7 @@ export interface HeadhuntingOperator {
 }
 
 export type MediaStage = 'open' | 'operator' | 'summary'
-type Render = (operators: readonly HeadhuntingOperator[], stage: MediaStage, index: number) => Promise<Buffer>
+type Render = (operators: readonly HeadhuntingOperator[], stage: MediaStage, index: number, language: Language) => Promise<Buffer>
 
 interface Result {
   file: Buffer
@@ -41,9 +42,9 @@ export class PullMediaCache {
     this.maxJobs = maxJobs
   }
 
-  warm(pack: string, ops: readonly HeadhuntingOperator[], fromIndex?: number) {
+  warm(pack: string, ops: readonly HeadhuntingOperator[], language: Language = 'zh', fromIndex?: number) {
     const prepare = (stage: MediaStage, index: number, priority: number) => {
-      void this.queue(pack, ops, stage, index, priority).catch(() => {
+      void this.queue(pack, ops, stage, index, language, priority).catch(() => {
         // A later click retries a failed or evicted prefetch.
       })
     }
@@ -59,15 +60,15 @@ export class PullMediaCache {
       prepare('operator', i, 4 + i - first)
   }
 
-  async get(pack: string, ops: readonly HeadhuntingOperator[], stage: MediaStage, index = 0) {
-    const key = this.key(pack, stage, index)
+  async get(pack: string, ops: readonly HeadhuntingOperator[], stage: MediaStage, language: Language = 'zh', index = 0) {
+    const key = this.key(pack, stage, index, language)
     const ready = this.cached(key)
     if (ready)
       return { ...ready, source: 'ready' as const }
     const source = this.jobs.has(key)
       ? 'pending'
       : 'cold'
-    const result = await this.queue(pack, ops, stage, index, 0)
+    const result = await this.queue(pack, ops, stage, index, language, 0)
     return { ...result, source }
   }
 
@@ -85,8 +86,8 @@ export class PullMediaCache {
     }
   }
 
-  private key(pack: string, stage: MediaStage, index: number) {
-    return `${pack}:${stage}:${index}`
+  private key(pack: string, stage: MediaStage, index: number, language: Language) {
+    return `${pack}:${language}:${stage}:${index}`
   }
 
   private cached(key: string) {
@@ -103,8 +104,8 @@ export class PullMediaCache {
     this.ready.delete(key)
   }
 
-  private queue(pack: string, ops: readonly HeadhuntingOperator[], stage: MediaStage, index: number, priority: number): Promise<Result> {
-    const key = this.key(pack, stage, index)
+  private queue(pack: string, ops: readonly HeadhuntingOperator[], stage: MediaStage, index: number, language: Language, priority: number): Promise<Result> {
+    const key = this.key(pack, stage, index, language)
     const ready = this.cached(key)
     if (ready)
       return Promise.resolve(ready)
@@ -133,7 +134,7 @@ export class PullMediaCache {
       pack,
       priority,
       running: false,
-      run: () => this.render(ops, stage, index),
+      run: () => this.render(ops, stage, index, language),
       result,
     })
     this.pump()

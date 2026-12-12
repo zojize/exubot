@@ -6,6 +6,9 @@ import { appDescription } from './app/constants/index'
 const publicReference = process.env.EXUBOT_PUBLIC_REFERENCE === 'true'
 const privateDashboard = !publicReference && process.env.EXUBOT_PRIVATE_DASHBOARD === 'true'
 
+const referenceLocales = ['zh-CN', 'en-US', 'en-GB']
+const referenceRoutes = ['/commands', '/api/discord/reference']
+
 export default defineNuxtConfig({
   modules: [
     'nuxt-discord',
@@ -70,7 +73,28 @@ export default defineNuxtConfig({
         target: 'esnext',
       },
     },
-    rollupConfig: {
+    hooks: {
+      'prerender:generate': function (page) {
+        if (!publicReference)
+          return
+        // Static hosts need a distinct file for each localized Nitro response.
+        const [route, locale] = page.route.split('?locale=')
+        if (!route || !referenceRoutes.includes(route))
+          return
+        if (locale && referenceLocales.includes(locale)) {
+          page.route = `${route}/${locale}`
+          page.fileName = route === '/commands'
+            ? `${page.route}/index.html`
+            : `${route}-${locale}.json`
+        }
+        if (route === '/commands' && page.contents) {
+          page.contents = page.contents
+            .replace(/href="\?locale=([\w-]+)"/g, 'href="/commands/$1/"')
+            .replace(/<a href="\/commands"([^>]*)>Default<\/a>/, locale === 'zh-CN'
+              ? ''
+              : '<a href="/commands/" lang="zh-CN"$1>简体中文</a>')
+        }
+      },
     },
     prerender: {
       crawlLinks: false,
@@ -98,8 +122,11 @@ export default defineNuxtConfig({
         return
       // Only this public, static deployment can prerender the reference.
       config.routeRules ??= {}
-      for (const route of ['/commands', '/api/discord/reference'])
+      for (const route of referenceRoutes) {
         config.routeRules[route] = { ...config.routeRules[route], prerender: true }
+        for (const locale of referenceLocales)
+          config.prerender?.routes?.push(`${route}?locale=${locale}`)
+      }
     },
   },
 

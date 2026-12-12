@@ -1,4 +1,4 @@
-"""Render one operator's Chinese recruitment animation, on demand, at 640 × 360."""
+"""Render one operator's recruitment animation, on demand, at 640 × 360."""
 
 import json
 import math
@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFont
 
-from . import scene, recruitment_awards
+from . import english, scene, recruitment_awards
 import practice_art
 from sources import DATA, PRACTICE_OPERATORS, render_operators
 
@@ -23,6 +23,8 @@ POSITIONS = json.loads((ROOT / "positions.json").read_text("utf-8"))
 NAME_BOUNDS = json.loads((ASSETS / "operator_names.json").read_text("utf-8"))
 DIALOGUE_START = 0.44
 LETTERS_PER_SECOND = 25
+ENGLISH_LETTERS_PER_SECOND = 34
+ENGLISH_WIDTH = 592
 SIZE = (640, 360)
 FPS = 60
 LINEUP_LEAD_FRAMES = 20
@@ -151,7 +153,15 @@ def class_icon(profession):
 
 
 @lru_cache(maxsize=64)
-def dialogue(operator_id):
+def dialogue(operator_id, translated=None):
+    if translated:
+        # A wider measure leaves room for complete English words.
+        for px in (14, 13, 12):
+            face = font(px * 4, 500)
+            rows = english.wrap(translated.line, ENGLISH_WIDTH * 4, face.getlength)
+            if len(rows) <= 3:
+                break
+        return rows, px
     source = (
         OPERATORS[operator_id]["line"]
         .replace("Dr.{@nickname}", "博士")
@@ -184,15 +194,16 @@ def dialogue(operator_id):
     return rows, px
 
 
-def duration(operator_id, *, lineup=False):
-    text = OPERATORS[operator_id]["line"]
-    rows, _ = dialogue(operator_id)
+def duration(operator_id, *, lineup=False, translated=None):
+    text = translated.line if translated else OPERATORS[operator_id]["line"]
+    rows, _ = dialogue(operator_id, translated)
+    speed = ENGLISH_LETTERS_PER_SECOND if translated else LETTERS_PER_SECOND
     # The video can finish and hold on the last line during a stepped ten-pull.
     return (
         TIMELINE[OPERATORS[operator_id]["rarity"]][-1]
         + (LINEUP_LEAD_FRAMES / FPS if lineup else 0)
         + DIALOGUE_START
-        + max(1.65, len(text) / LETTERS_PER_SECOND)
+        + max(1.65, len(text) / speed)
         + 0.6
         + max(0, (len(rows) - 1) // 3) * 0.8
     )
@@ -204,9 +215,14 @@ def gradient():
 
 
 @lru_cache(maxsize=192)
-def title_sprites(operator_id, first_hire, phase):
-    badge = class_icon(OPERATORS[operator_id]["class"])
-    label = op_title(operator_id)
+def title_sprites(operator_id, first_hire, phase, translated=None):
+    profession = OPERATORS[operator_id]["class"]
+    badge = class_icon(profession)
+    if translated:
+        badge = english.class_label(profession, badge, font)
+        label = english.title(translated.name, font)
+    else:
+        label = op_title(operator_id)
     # Leave a transparent border for the fractional translation at the right edge.
     left = Image.new("RGBA", (badge.width + 2, 64))
     left.alpha_composite(badge, (0, 0))
@@ -234,7 +250,7 @@ def name_glow():
     return mask.resize((242, 56), Image.Resampling.BICUBIC)
 
 
-def titleplate(im, operator_id, t, copies):
+def titleplate(im, operator_id, t, copies, translated=None):
     rank = OPERATORS[operator_id]["rarity"]
     # The class block emerges from the flash before the white lettering gains an edge.
     start = {3: 4, 4: 10, 5: 11, 6: 11}[rank]
@@ -242,7 +258,7 @@ def titleplate(im, operator_id, t, copies):
     if age < 0:
         return
     position, phase = divmod(round((316.7 + min(t, 30) * 2.67) * 16), 16)
-    badge, label, badge_width = title_sprites(operator_id, copies == 0, phase)
+    badge, label, badge_width = title_sprites(operator_id, copies == 0, phase, translated)
     glow = 0.66 * scene.smooth((age - 5) / 14) * (1 - scene.smooth((age - 34) / 45))
     if glow > 0:
         mask = name_glow().point(lambda value: round(value * glow))
@@ -269,7 +285,7 @@ def titleplate(im, operator_id, t, copies):
 
 @lru_cache(maxsize=192)
 def subtitle_row(line, px):
-    face = font(px * 4, 500)
+    face = english.latin_face(line, font(px * 4, 500))
     advances = [0.0]
     for char in line:
         advances.append(advances[-1] + face.getlength(char) / 4)
@@ -280,7 +296,7 @@ def subtitle_row(line, px):
     return mask.resize((width, px + 3), Image.Resampling.LANCZOS), advances
 
 
-def subtitle(im, operator_id, t):
+def subtitle(im, operator_id, t, translated=None):
     if t < DIALOGUE_START:
         return
     g = gradient()
@@ -288,10 +304,10 @@ def subtitle(im, operator_id, t):
     if fade < 1:
         g = g.point(lambda v: round(v * fade))
     im.paste((0, 0, 0), (0, 270, 640, 360), g)
-    rows, px = dialogue(operator_id)
-    count = int((t - DIALOGUE_START) * LETTERS_PER_SECOND)
+    rows, px = dialogue(operator_id, translated)
+    count = int((t - DIALOGUE_START) * (ENGLISH_LETTERS_PER_SECOND if translated else LETTERS_PER_SECOND))
     max_row = min(len(rows), 3)
-    top = 327 - max(0, max_row - 2) * (px + 4)
+    top = (324 if translated else 327) - max(0, max_row - 2) * (px + 4)
     page_start = 0
     while page_start + 3 < len(rows):
         length = sum(map(len, rows[page_start:page_start + 3]))
@@ -303,7 +319,8 @@ def subtitle(im, operator_id, t):
     prepared = [subtitle_row(line, px) for line in visible]
     # The game centers the completed block once. Shortening the drawn string
     # while typing must not move its origin or re-center a short final row.
-    left = round(330 - min(420, max(advances[-1] for _, advances in prepared)) / 2)
+    center, width = (320, ENGLISH_WIDTH) if translated else (330, 420)
+    left = round(center - min(width, max(advances[-1] for _, advances in prepared)) / 2)
     for i, (mask, advances) in enumerate(prepared):
         if count <= 0:
             break
@@ -331,7 +348,8 @@ def color_exposure(frame, rarity, index):
 
 
 def render_frame(
-    operator_id, elapsed_seconds, *, first_hire=True, seed=0, copies_before=None, lineup=False, classic=False
+    operator_id, elapsed_seconds, *, first_hire=True, seed=0, copies_before=None, lineup=False, classic=False,
+    translated=None
 ):
     if operator_id not in OPERATORS:
         raise ValueError(f"Unknown operator: {operator_id}")
@@ -361,9 +379,10 @@ def render_frame(
     im = scene.lens_light(im, phase, RADIANCE[rank] * gain)
     im = scene.glints(im, phase, RADIANCE[rank])
     im = color_exposure(im, rank, round(since * FPS))
-    titleplate(im, operator_id, since, copies)
-    subtitle(im, operator_id, since)
-    recruitment_awards.draw_awards(im, operator_id, OPERATORS[operator_id], copies, since, classic=classic)
+    titleplate(im, operator_id, since, copies, translated)
+    subtitle(im, operator_id, since, translated)
+    recruitment_awards.draw_awards(im, operator_id, OPERATORS[operator_id], copies, since,
+                                   classic=classic, translated=translated)
     return im
 
 
@@ -379,7 +398,8 @@ def entrance_frame(rank, frame):
 
 
 def render_video(
-    operator_id, destination, *, first_hire=True, seed=0, copies_before=None, lineup=False, classic=False, fps=FPS
+    operator_id, destination, *, first_hire=True, seed=0, copies_before=None, lineup=False, classic=False, fps=FPS,
+    translated=None
 ):
     """Encode a new draw to destination. Concurrent encodes never expose partial videos."""
     if fps <= 0 or FPS % fps:
@@ -387,7 +407,7 @@ def render_video(
     dest = Path(destination)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f".{dest.name}.{uuid.uuid4().hex}.mp4")
-    frames = math.ceil(duration(operator_id) * FPS)
+    frames = math.ceil(duration(operator_id, translated=translated) * FPS)
     rarity = OPERATORS[operator_id]["rarity"]
     first_color = round(TIMELINE[rarity][-1] * FPS)
     # The game holds black longer between two portraits in a ten-pull.
@@ -415,6 +435,7 @@ def render_video(
                         seed=seed,
                         copies_before=copies_before,
                         classic=classic,
+                        translated=translated,
                     )
                     proc.stdin.write(im.tobytes())
             finally:

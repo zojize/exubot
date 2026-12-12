@@ -1,3 +1,4 @@
+import type { AutocompleteInteraction } from 'discord.js'
 import type { DatabaseSync } from 'node:sqlite'
 import type { GachaPoolClientData as ClientPool } from 'prts-widgets/widgets/GachaSimulatorV2/gamedata-types'
 import type { GachaDBServer, GachaPoolClientData as ServerPool } from 'prts-widgets/widgets/GachaSimulatorV2/types'
@@ -10,13 +11,14 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { WEEDY_ENDPOINT } from 'prts-widgets/utils/consts'
 import { GachaExecutor } from 'prts-widgets/widgets/GachaSimulatorV2/gacha-utils/base'
 import { GachaRuleType } from 'prts-widgets/widgets/GachaSimulatorV2/gamedata-types'
+import { bannerName, languageFor, operatorName } from '../../shared/headhunting/language'
 import { currentCatalogDirectory, headhuntingAssets, practiceMediaReady } from '../../shared/headhunting/media'
 import { poolHistoryMetadata } from '../../shared/headhunting/pool-history'
-import { buildPracticePool, isEventPoolName, officialEventPool, practiceEventName, practiceFeaturedSixStars, practicePoolId, practicePoolName, practiceSearchTerms, previousPracticeName, recruitmentOpenTime } from '../../shared/headhunting/practice'
+import { buildPracticePool, isEventPoolName, officialEventPool, practiceEventName, practiceFeaturedSixStars, practiceOperatorNames, practicePoolId, practicePoolName, practiceSearchTerms, previousPracticeName, recruitmentOpenTime } from '../../shared/headhunting/practice'
 import { drawSingleFeatureOperator, restoreSingleFeatureGuarantee, supportsSingleFeaturePool } from '../../shared/headhunting/single-feature-draw'
 import { gachaScope, getGachaDatabase } from './gacha-database'
 
-type CharacterNames = Record<string, { name: string, rarity?: number }>
+type CharacterNames = Record<string, { name: string, appellation?: string, rarity?: number }>
 const bundledExcel = 'data/ArknightsGameResource/gamedata/excel'
 let bundledCharacters: CharacterNames | undefined
 
@@ -25,7 +27,7 @@ export function readCharacters(): CharacterNames {
   if (catalog)
     return catalog.characters
   if (!bundledCharacters) {
-    const raw: Record<string, { name: string, rarity?: number | string }> = JSON.parse(
+    const raw: Record<string, { name: string, appellation?: string, rarity?: number | string }> = JSON.parse(
       fs.readFileSync(join(bundledExcel, 'character_table.json'), 'utf8'),
     )
     bundledCharacters = Object.fromEntries(Object.entries(raw).map(([id, character]) => {
@@ -36,6 +38,7 @@ export function readCharacters(): CharacterNames {
         id,
         {
           name: character.name,
+          appellation: character.appellation,
           rarity: stars >= 1 && stars <= 6
             ? stars
             : undefined,
@@ -72,6 +75,12 @@ function activeCatalog() {
     const snapshot = JSON.parse(fs.readFileSync(join(directory, 'gacha_table.json'), 'utf8'))
     const tables = supportedTables(snapshot, clients, directory)
     const characters: CharacterNames = JSON.parse(fs.readFileSync(join(directory, 'renderer/operators.json'), 'utf8'))
+    const file = join(directory, 'excel/character_table.json')
+    if (fs.existsSync(file)) {
+      const names: CharacterNames = JSON.parse(fs.readFileSync(file, 'utf8'))
+      for (const [id, character] of Object.entries(characters))
+        character.appellation = names[id]?.appellation
+    }
     managed = {
       directory,
       clients,
@@ -265,13 +274,21 @@ export function findGachaPack(id: string): GachaPack | undefined {
   }
 }
 
+function normalize(text: string) {
+  return text.trim().toLowerCase().replaceAll('’', '\'')
+}
+
+function matchesBanner(name: string, requested: string) {
+  return name === requested || normalize(bannerName(name, 'en')) === normalize(requested)
+}
+
 function repeatPack(id: string, scope: string, owner: string, poolId: string | undefined, count: number) {
   const pack = findGachaPack(id)
   if (!pack)
     return
-  const sameSelection = poolId === undefined || pack.poolId === poolId || pack.poolName === poolId
+  const sameSelection = poolId === undefined || pack.poolId === poolId || matchesBanner(pack.poolName, poolId)
     || (pack.poolId === practicePoolId && poolId === previousPracticeName)
-    || ((poolId === practiceEventName || poolId === practicePoolName) && isEventPoolName(pack.poolName))
+    || ((matchesBanner(practiceEventName, poolId) || matchesBanner(practicePoolName, poolId)) && isEventPoolName(pack.poolName))
   if (pack.guildId !== scope || pack.owner !== owner || pack.operators.length !== count || !sameSelection)
     throw new Error('寻访记录不匹配')
   return pack
@@ -291,7 +308,7 @@ function selectPool(db: DatabaseSync, catalog: Catalog, scope: string, userId: s
   const now = Date.now() / 1000
   if (requested === practicePoolId || requested === previousPracticeName)
     return availablePractice(catalog, now) ?? 'banner-unavailable'
-  if (requested === practicePoolName || requested === practiceEventName) {
+  if (requested && (matchesBanner(practicePoolName, requested) || matchesBanner(practiceEventName, requested))) {
     const official = officialEventPool(catalog, now)
     if (official)
       return { client: official, table: tables[official.gachaPoolId]! }
@@ -306,7 +323,7 @@ function selectPool(db: DatabaseSync, catalog: Catalog, scope: string, userId: s
       client = byId
     }
     else {
-      const byName = pools.filter(pool => pool.gachaPoolName === requested && tables[pool.gachaPoolId])
+      const byName = pools.filter(pool => matchesBanner(pool.gachaPoolName, requested) && tables[pool.gachaPoolId])
       if (byName.length === 1)
         client = byName[0]
     }
@@ -446,7 +463,11 @@ export async function pullGacha(guildId: string | null | undefined, userId: stri
   }
 }
 
-export async function searchGachaPool(query: string) {
+export async function searchGachaPool(query: string, interaction: AutocompleteInteraction) {
+  const language = languageFor(interaction.locale)
+  const term = normalize(query)
+  const matches = (value: string) => normalize(value).includes(term)
+  const matchesTitle = (name: string) => matches(name) || matches(bannerName(name, 'en'))
   const catalog = activeCatalog()
   if (!catalog) {
     // An unmanaged installation may still be waiting for its first pool download.
@@ -462,29 +483,50 @@ export async function searchGachaPool(query: string) {
   const choices: { name: string, value: string }[] = []
   const now = Date.now() / 1000
   const clients = catalog?.clients ?? legacyClients()
-  if (tables && practiceSearchTerms.some(term => term.includes(query))
+  const practiceTerms = [
+    ...practiceSearchTerms,
+    ...Object.entries(practiceOperatorNames).map(([id, name]) => operatorName(id, name, 'en')),
+    'Almond',
+  ]
+  if (tables && practiceTerms.some(matchesTitle)
     && availablePractice({ clients, tables, characters: catalog?.characters }, now)) {
-    choices.push({ name: practicePoolName, value: practicePoolId })
+    choices.push({
+      name: bannerName(practicePoolName, language),
+      value: practicePoolId,
+    })
   }
-  const event = query && practiceEventName.includes(query) && tables
+  const event = term && matchesTitle(practiceEventName) && tables
     ? officialEventPool({ clients, tables }, now)
     : undefined
   for (const { gachaPoolId: id, gachaPoolName: name, openTime } of clients) {
     if (openTime > now || !tables?.[id])
       continue
 
-    let label = name
-    if (!label.includes(query) && id !== event?.gachaPoolId) {
-      label = `${name}（${id}）`
-      if (!label.includes(query)) {
+    let label = bannerName(name, language)
+    const detail = (value: string) => language === 'en'
+      ? ` (${value})`
+      : `（${value}）`
+    if (!matchesTitle(name) && id !== event?.gachaPoolId) {
+      if (matches(id)) {
+        label += detail(id)
+      }
+      else {
         const featured = tables[id]?.gachaPoolDetail.detailInfo.upCharInfo?.perCharList
         if (!featured)
           continue
         const characters = catalog?.characters ?? readCharacters()
-        const names = featured.flatMap(({ charIdList }) => charIdList.map(id => characters[id]?.name ?? id))
-        label = `${name}（${names.join('，')}）`
-        if (!label.includes(query))
+        const names = featured.flatMap(({ charIdList }) => charIdList.map((id) => {
+          const op = characters[id]
+          return {
+            zh: op?.name ?? id,
+            en: operatorName(id, op?.name ?? id, 'en', op?.appellation),
+          }
+        }))
+        if (!names.some(op => matches(op.zh) || matches(op.en)))
           continue
+        label += detail(names.map(op => op[language]).join(language === 'en'
+          ? ', '
+          : '，'))
       }
     }
 
