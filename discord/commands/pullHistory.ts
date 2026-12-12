@@ -1,5 +1,6 @@
 import { historyEmbed } from '../../server/services/headhunting/history'
 import { historyPoolChoices, playerHistory } from '../../server/services/headhunting/history-command'
+import { languageFor } from '../../shared/headhunting/language'
 import { renderHistoryCard } from '../../shared/headhunting/media'
 
 /**
@@ -15,11 +16,12 @@ export default defineSlashCommand(async (pool?: string) => {
   })
 
   const interaction = useInteraction()!
-  const history = playerHistory(interaction.guildId, interaction.user.id, pool)
+  const { locale, t } = useDiscordI18n()
+  const history = playerHistory(interaction.guildId, interaction.user.id, pool, languageFor(locale))
   if (!history.total) {
     if (pool !== undefined)
-      return '你在这个卡池还没有寻访记录。'
-    return interaction.guildId ? '你在此服务器还没有寻访记录。' : '你在私信中还没有寻访记录。'
+      return t('history.emptyBanner')
+    return t(interaction.guildId ? 'history.emptyServer' : 'history.emptyDM')
   }
   const summary = historyEmbed(history)
   try {

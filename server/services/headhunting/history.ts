@@ -1,4 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { Language } from '../../../shared/headhunting/language'
+import { bannerName, categoryName } from '../../../shared/headhunting/language.ts'
 
 type Family = 'gacha' | 'practice'
 export type Rarity = 3 | 4 | 5 | 6
@@ -7,6 +9,7 @@ const recentLimit = 5
 
 interface Pool {
   family: Family
+  alias: string
   id: string
   name: string
   category?: string
@@ -26,7 +29,7 @@ function newestId(a: string, b: string) {
   return b.length - a.length || b.localeCompare(a)
 }
 
-function historyPools(db: DatabaseSync, actor: HistoryActor, poolName: PoolName) {
+function historyPools(db: DatabaseSync, actor: HistoryActor, poolName: PoolName, language: Language) {
   const pools: Pool[] = []
   for (const family of ['gacha', 'practice'] as const) {
     const rows = db.prepare(`SELECT p.pool_id, last.pool_name, last.pool_category, last.id FROM ${family}_pools p
@@ -38,13 +41,17 @@ function historyPools(db: DatabaseSync, actor: HistoryActor, poolName: PoolName)
       const name = family === 'practice'
         ? poolName(id) ?? row.pool_name
         : row.pool_name ?? poolName(id)
+      const title = String(name ?? id)
       pools.push({
         family,
         id,
         category: typeof row.pool_category === 'string'
           ? row.pool_category
           : undefined,
-        name: String(name ?? id),
+        name: bannerName(title, language),
+        alias: bannerName(title, language === 'en'
+          ? 'zh'
+          : 'en'),
         lastPack: String(row.id ?? ''),
       })
     }
@@ -55,21 +62,30 @@ function historyPools(db: DatabaseSync, actor: HistoryActor, poolName: PoolName)
       continue
     group.sort((a, b) => newestId(b.lastPack, a.lastPack) || a.id.localeCompare(b.id))
     for (const [index, pool] of group.entries()) {
-      let edition = `记录 ${index + 1}`
+      let edition = language === 'en'
+        ? `Record ${index + 1}`
+        : `记录 ${index + 1}`
       if (/^\d{17,20}$/.test(pool.lastPack)) {
         const lastDraw = new Date(Number(BigInt(pool.lastPack) >> 22n) + 1420070400000)
-        edition += ` · ${lastDraw.toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' })}`
+        edition += `, ${lastDraw.toLocaleDateString(language, { timeZone: 'Asia/Shanghai' })}`
       }
-      pool.name = `${name.slice(0, 98 - edition.length)}（${edition}）`
+      const suffix = language === 'en'
+        ? ` (${edition})`
+        : `（${edition}）`
+      pool.name = name.slice(0, 100 - suffix.length) + suffix
     }
   }
   return pools.sort((a, b) => newestId(a.lastPack, b.lastPack) || a.id.localeCompare(b.id))
 }
 
-export function searchHistoryPools(db: DatabaseSync, actor: HistoryActor, poolName: PoolName, query: string) {
-  const term = query.trim().toLowerCase()
-  return historyPools(db, actor, poolName)
-    .filter(pool => pool.name.toLowerCase().includes(term) || pool.id.toLowerCase().includes(term))
+function searchTerm(text: string) {
+  return text.trim().toLowerCase().replaceAll('’', '\'')
+}
+
+export function searchHistoryPools(db: DatabaseSync, actor: HistoryActor, poolName: PoolName, query: string, language: Language = 'zh') {
+  const term = searchTerm(query)
+  return historyPools(db, actor, poolName, language)
+    .filter(pool => [pool.name, pool.alias, pool.id].some(value => searchTerm(value).includes(term)))
     .slice(0, 25)
     .map(pool => ({
       name: pool.name.slice(0, 100),
@@ -108,39 +124,64 @@ interface GradeStats {
 
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
 
+function pullCount(n: number, language: Language) {
+  if (language === 'zh')
+    return `${number.format(n)} 抽`
+  return n === 1
+    ? '1 pull'
+    : `${number.format(n)} pulls`
+}
+
+const gradeLabels = {
+  lucky: { zh: '欧气满满', en: 'On a lucky streak' },
+  double: { zh: '双层至尊欧皇', en: 'Double jackpot' },
+  detour: { zh: '歪打正着的欧皇', en: 'A lucky detour' },
+  steady: { zh: '稳扎稳打', en: 'Slow and steady' },
+  uncertain: { zh: '薛定谔的欧洲人', en: 'Schrödinger’s luck' },
+  fading: { zh: '脱欧入非', en: 'Luck running dry' },
+  patient: { zh: '厚积薄发', en: 'Worth the wait' },
+  unlucky: { zh: '面目全非', en: 'Out of luck' },
+}
+
 const grades = {
   early: {
-    timingOnly: '欧气满满',
-    high: '双层至尊欧皇',
-    medium: '歪打正着的欧皇',
-    low: '歪打正着的欧皇',
+    timingOnly: gradeLabels.lucky,
+    high: gradeLabels.double,
+    medium: gradeLabels.detour,
+    low: gradeLabels.detour,
   },
   typical: {
-    timingOnly: '稳扎稳打',
-    high: '欧气满满',
-    medium: '薛定谔的欧洲人',
-    low: '脱欧入非',
+    timingOnly: gradeLabels.steady,
+    high: gradeLabels.lucky,
+    medium: gradeLabels.uncertain,
+    low: gradeLabels.fading,
   },
   late: {
-    timingOnly: '厚积薄发',
-    high: '厚积薄发',
-    medium: '脱欧入非',
-    low: '面目全非',
+    timingOnly: gradeLabels.patient,
+    high: gradeLabels.patient,
+    medium: gradeLabels.fading,
+    low: gradeLabels.unlucky,
   },
 } as const
 
-export function historyGrade(stats: GradeStats) {
-  if (stats.completed < 3)
-    return { grade: '记录积累中', ratingReason: '完整六星间隔不足 3 次' }
+export function historyGrade(stats: GradeStats, language: Language = 'zh') {
+  const en = language === 'en'
+  if (stats.completed < 3) {
+    return en
+      ? { grade: 'Gathering data', ratingReason: 'Fewer than 3 complete intervals between 6★ pulls' }
+      : { grade: '记录积累中', ratingReason: '完整六星间隔不足 3 次' }
+  }
   const average = stats.waits / stats.completed
-  const reason = `六星平均 ${number.format(average)} 抽（${number.format(stats.completed)} 次完整间隔）`
+  const reason = en
+    ? `${pullCount(average, language)} per 6★ over ${number.format(stats.completed)} intervals`
+    : `六星平均 ${number.format(average)} 抽（${number.format(stats.completed)} 次完整间隔）`
   const band = average <= 35
     ? grades.early
     : average <= 55
       ? grades.typical
       : grades.late
   if (stats.rated < 5 || stats.rated * 5 < stats.eligible * 4)
-    return { grade: band.timingOnly, ratingReason: reason }
+    return { grade: band.timingOnly[language], ratingReason: reason }
 
   const hits = stats.rated - stats.missed
   const hitRate = hits / stats.rated
@@ -150,9 +191,15 @@ export function historyGrade(stats: GradeStats) {
       ? 'low'
       : 'medium'
   const grade = average <= 25 && hitRate >= 0.9
-    ? '传说级欧皇'
-    : band[rateBand]
-  return { grade, ratingReason: `${reason} · UP ${number.format(hits)}/${number.format(stats.rated)}` }
+    ? (en ? 'Legendary luck' : '传说级欧皇')
+    : band[rateBand][language]
+  const ratio = `${number.format(hits)}/${number.format(stats.rated)}`
+  return {
+    grade,
+    ratingReason: en
+      ? `${reason}, ${ratio} featured`
+      : `${reason}，UP ${ratio}`,
+  }
 }
 
 function zeroCounts(): Record<Rarity, number> {
@@ -269,11 +316,22 @@ interface Category {
   meanWait?: number
 }
 
-export function readPullHistory(db: DatabaseSync, actor: HistoryActor, poolName: PoolName, operator: Operator, selection?: string, metadata: (id: string) => PoolMetadata = () => ({})) {
-  const pools = historyPools(db, actor, poolName)
+function selectPool(pools: Pool[], selection: string) {
+  const id = pools.find(pool => pool.id === selection)
+  if (id)
+    return [id]
+  const term = searchTerm(selection)
+  const matches = pools.filter(pool => searchTerm(pool.name) === term || searchTerm(pool.alias) === term)
+  return matches.length === 1
+    ? matches
+    : []
+}
+
+export function readPullHistory(db: DatabaseSync, actor: HistoryActor, poolName: PoolName, operator: Operator, selection?: string, metadata: (id: string) => PoolMetadata = () => ({}), language: Language = 'zh') {
+  const pools = historyPools(db, actor, poolName, language)
   const selected = selection === undefined
     ? pools
-    : pools.filter(pool => pool.id === selection || pool.name === selection)
+    : selectPool(pools, selection)
   const banners = selected.map(pool => bannerHistory(db, actor, pool, operator, metadata(pool.id)))
   const categoryNames = [
     ...new Set(banners.map(b => b.category)),
@@ -284,7 +342,7 @@ export function readPullHistory(db: DatabaseSync, actor: HistoryActor, poolName:
     const featured = group.reduce((sum, b) => sum + b.featured, 0)
     const offBanner = group.reduce((sum, b) => sum + b.offBanner, 0)
     return {
-      name,
+      name: categoryName(name, language),
       total: group.reduce((sum, b) => sum + b.total, 0),
       sixes: group.reduce((sum, b) => sum + b.counts[6], 0),
       featured,
@@ -324,7 +382,8 @@ export function readPullHistory(db: DatabaseSync, actor: HistoryActor, poolName:
     total: banners.reduce((sum, b) => sum + b.total, 0),
     unclassified: banners.reduce((sum, b) => sum + b.unclassified, 0),
     multiSixTens: banners.reduce((sum, b) => sum + b.multiSixTens, 0),
-    ...historyGrade(stats),
+    language,
+    ...historyGrade(stats, language),
     categories,
     counts,
     recent,
@@ -333,62 +392,116 @@ export function readPullHistory(db: DatabaseSync, actor: HistoryActor, poolName:
 }
 
 export function historyEmbed(history: ReturnType<typeof readPullHistory>) {
+  const en = history.language === 'en'
+  const separator = en ? ', ' : '，'
+  const pulls = (n: number) => pullCount(n, history.language)
   const names = { 6: '六星', 5: '五星', 4: '四星', 3: '三星' }
   const distribution = rarities.map((rarity) => {
     const count = history.counts[rarity]
-    return `${names[rarity]}  ${number.format(count)} 次（${number.format(count / history.total * 100)}%）`
+    const rate = number.format(count / history.total * 100)
+    return en
+      ? `${rarity}★  ${number.format(count)} (${rate}%)`
+      : `${names[rarity]}  ${number.format(count)} 次（${rate}%）`
   })
-  if (history.unclassified > 0)
-    distribution.push(`星级未知  ${number.format(history.unclassified)} 次`)
+  if (history.unclassified > 0) {
+    const count = number.format(history.unclassified)
+    distribution.push(en
+      ? `Unknown rarity  ${count}`
+      : `星级未知  ${count} 次`)
+  }
   const fields = [
     {
-      name: '星级分布',
+      name: en ? 'Rarity breakdown' : '星级分布',
       value: distribution.join('\n'),
     },
   ]
   if (history.recent.length) {
     const recent = history.recent.map((pull) => {
-      const result = [`第 ${number.format(pull.draw)} 抽  ${pull.name.slice(0, 40)}`]
+      const draw = en
+        ? `Pull #${number.format(pull.draw)}`
+        : `第 ${number.format(pull.draw)} 抽`
+      const result = [`${draw}  ${pull.name.slice(0, 40)}`]
       if (!history.pool)
         result.push(pull.pool.slice(0, 56))
-      if (pull.wait !== undefined)
-        result.push(`间隔 ${number.format(pull.wait)} 抽`)
-      if (pull.featured !== undefined)
-        result.push(pull.featured ? 'UP' : '歪')
-      if (pull.multi > 1)
-        result.push('十连多金')
-      return result.join(' · ')
+      if (pull.wait !== undefined) {
+        result.push(en
+          ? `after ${pulls(pull.wait)}`
+          : `间隔 ${pulls(pull.wait)}`)
+      }
+      if (pull.featured !== undefined) {
+        result.push(pull.featured
+          ? (en ? 'featured' : 'UP')
+          : (en ? 'off-banner' : '歪'))
+      }
+      if (pull.multi > 1) {
+        result.push(en
+          ? `${pull.multi} six-stars in one ten-pull`
+          : '十连多金')
+      }
+      return result.join(separator)
     })
     fields.push({
-      name: '最近六星',
-      value: recent.join('\n'),
+      name: en ? 'Recent 6★ pulls' : '最近六星',
+      value: recent.join('\n').slice(0, 1024),
     })
   }
   if (history.categories.length) {
     const lines = history.categories.map((category) => {
-      const parts = [category.name, `${number.format(category.total)} 抽`, `六星 ${number.format(category.sixes)} 次`]
+      const sixes = number.format(category.sixes)
+      const parts = [
+        category.name,
+        pulls(category.total),
+        en
+          ? `${sixes} 6★`
+          : `六星 ${sixes} 次`,
+      ]
       if (category.knownSixes) {
-        parts.push(`UP ${number.format(category.featured)} / 歪 ${number.format(category.offBanner)}`)
-        if (category.knownSixes < category.sixes)
-          parts.push(`已知 ${number.format(category.knownSixes)} 次`)
+        const hits = number.format(category.featured)
+        const misses = number.format(category.offBanner)
+        parts.push(en
+          ? `${hits} featured / ${misses} off-banner`
+          : `UP ${hits} / 歪 ${misses}`)
+        if (category.knownSixes < category.sixes) {
+          const known = number.format(category.knownSixes)
+          parts.push(en
+            ? `${known} known outcomes`
+            : `已知 ${known} 次`)
+        }
       }
-      if (category.meanWait !== undefined)
-        parts.push(`六星平均 ${number.format(category.meanWait)} 抽`)
-      return parts.join(' · ')
+      if (category.meanWait !== undefined) {
+        const mean = pulls(category.meanWait)
+        parts.push(en
+          ? `${mean} per 6★`
+          : `六星平均 ${mean}`)
+      }
+      return parts.join(separator)
     })
     fields.push({
-      name: '卡池分类',
+      name: en ? 'Banner types' : '卡池分类',
       value: lines.join('\n').slice(0, 1024),
     })
   }
-  const headline = [`累计 ${number.format(history.total)} 抽`]
-  if (history.sinceSix !== undefined)
-    headline.push(`连续 ${number.format(history.sinceSix)} 抽未出六星`)
-  if (history.multiSixTens)
-    headline.push(`十连多金 ${number.format(history.multiSixTens)} 次`)
+  const headline = [
+    en
+      ? `${pulls(history.total)} in total`
+      : `累计 ${pulls(history.total)}`,
+  ]
+  if (history.sinceSix !== undefined) {
+    const count = pulls(history.sinceSix)
+    headline.push(en
+      ? `${count} since last 6★`
+      : `连续 ${count}未出六星`)
+  }
+  if (history.multiSixTens) {
+    const multi = number.format(history.multiSixTens)
+    headline.push(en
+      ? `Ten-pulls with multiple 6★ operators: ${multi}`
+      : `十连多金 ${multi} 次`)
+  }
+  const scope = history.pool?.slice(0, 120) ?? (en ? 'All banners' : '全部卡池')
   return {
-    title: `寻访记录 · ${history.pool?.slice(0, 120) ?? '全部卡池'}`,
-    description: `${headline.join(' · ')}\n${history.grade} · ${history.ratingReason}`,
+    title: `${en ? 'Pull history' : '寻访记录'} — ${scope}`,
+    description: `${headline.join(separator)}\n${history.grade} — ${history.ratingReason}`,
     color: 0xE6A240,
     fields,
   }

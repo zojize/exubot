@@ -1,4 +1,5 @@
 import type { Buffer } from 'node:buffer'
+import type { Language } from './language'
 import type { HeadhuntingOperator, MediaStage } from './render-cache'
 import { execFile } from 'node:child_process'
 import { existsSync, realpathSync } from 'node:fs'
@@ -99,12 +100,12 @@ export async function renderHistoryCard(report: { player: string }) {
   return stdout
 }
 
-async function render(operators: readonly HeadhuntingOperator[], stage: MediaStage, index: number) {
+async function render(operators: readonly HeadhuntingOperator[], stage: MediaStage, index: number, language: Language) {
   const dir = await mkdtemp(join(tmpdir(), 'exubot-headhunting-'))
   try {
     const spec = join(dir, 'draw.json')
     const movie = join(dir, 'recruitment.gif')
-    await writeFile(spec, JSON.stringify({ operators, stage, index }))
+    await writeFile(spec, JSON.stringify({ operators, stage, index, language }))
     await run(python, [
       join(worker, 'render.py'),
       movie,

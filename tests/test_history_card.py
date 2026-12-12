@@ -109,6 +109,35 @@ class HistoryCardTests(unittest.TestCase):
             with patch.object(card, "portrait", return_value=Image.new("RGBA", (48, 48))):
                 card.render(data, Path(empty))
         for wanted in ("博士的寻访记录", "予愿安洁莉娜", "维娜·维多利亚", "星级未知 1",
-                       "UP 6 次  ·  歪 2 次（已知 8 次）"):
+                       "UP 6 次，歪 2 次（已知 8 次）"):
             self.assertIn(" ".join(wanted.split()), labels)
         self.assertEqual(labels.count(data["pool"]), 1)
+
+    def test_english_card_translates_all_labels_and_wraps_long_names(self):
+        data = report()
+        data.update(language="en", player="Doctor", grade="A lucky detour")
+        data["categories"][0]["name"] = "Limited Headhunting"
+        data["categories"][1]["name"] = "Standard Headhunting"
+        banner = data["banners"][0]
+        banner["name"] = "Anniversary"
+        for row in banner["recent"]:
+            row["name"] = "Skadi the Corrupting Heart"
+        banner["recent"][0]["wait"] = 1
+        banner["recent"][1]["name"] = "Młynar"
+        labels = []
+        draw_text = ImageDraw.ImageDraw.text
+
+        def record(draw, xy, value, *args, **kwargs):
+            labels.append(value)
+            return draw_text(draw, xy, value, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as empty, patch.object(ImageDraw.ImageDraw, "text", record):
+            with patch.object(card, "portrait", return_value=Image.new("RGBA", (48, 48))):
+                card.render(data, Path(empty))
+        self.assertNotRegex(" ".join(labels), r"[一-鿿]")
+        for wanted in ("Doctor's pull history", "All banners", "Total pulls", "10-pulls with 2+ 6★",
+                       "1 pull", "Młynar", "Featured", "Off-banner", "2 in 10", "Anniversary", "Limited", "Standard"):
+            self.assertIn(wanted, labels)
+        self.assertIn("Skadi the Corrupting Heart", " ".join(labels))
+        self.assertEqual(card.rate_up_line({"knownSixes": 8, "sixes": 10, "offBanner": 2}, en=True),
+                         "6 featured, 2 off-banner (8 known)")

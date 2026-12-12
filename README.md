@@ -21,9 +21,22 @@ The Docker image includes the game tables, Chromium, ffmpeg, Python, and Pillow.
 
 ### Command reference and private dashboard
 
-Netlify builds the public reference at `/commands/` with `EXUBOT_PUBLIC_REFERENCE=true`. This static build excludes the bot connection, dashboard and admin APIs.
+Netlify builds the [Chinese](https://snazzy-tulumba-9472d2.netlify.app/commands/) and [English](https://snazzy-tulumba-9472d2.netlify.app/commands/en-US/) command references with `EXUBOT_PUBLIC_REFERENCE=true`. This static build excludes the bot connection, dashboard and admin APIs.
 
 For a private dashboard, build the Node server with `EXUBOT_PRIVATE_DASHBOARD=true pnpm build` and leave `EXUBOT_PUBLIC_REFERENCE` unset. Run it with `NITRO_HOST=127.0.0.1` and set `DISCORD_DASHBOARD_ORIGIN` to the browser origin of your SSH tunnel. [Register the Discord callback](https://zojize.github.io/nuxt-discord/dashboard/#hosting-a-private-dashboard) and open `/discord/slash-commands` through the tunnel.
+
+### Command languages
+
+English (US and UK) and Simplified Chinese share the same banners and pull history. Discord selects the language from the player's settings. Other languages use Chinese. A pack keeps the original player's language when another player opens it.
+
+| English                | 中文                 |
+| ---------------------- | -------------------- |
+| `/pull banner`         | `/寻访一次 寻访卡池` |
+| `/pull-ten banner`     | `/寻访十次 寻访卡池` |
+| `/pull-history banner` | `/寻访记录 寻访卡池` |
+| `/roll-dice count`     | `/投骰子 骰子个数`   |
+
+To try either language in the dashboard, select **Command language** on **Commands**. After changing `discord/locales`, rebuild and sync the commands to Discord. The reply catalogs live in `discord/i18n.ts`.
 
 ### Headhunting animation
 
@@ -54,7 +67,10 @@ Install Python 3 with Pillow (FreeType and WebP support) and FFmpeg with libx264
 ```sh
 python3 headhunting/prepare_assets.py /path/to/headhunting-prototype data/headhunting
 python3 headhunting/verify_assets.py
+python3 headhunting/prepare_english.py headhunting/en.json
 ```
+
+The English renderer reads `headhunting/en.json` locally. The preparation script uses a pinned English game snapshot and translations for operators that have only been released in China. If a new operator has no translated line yet, the reveal shows their class and rarity.
 
 Deploy `headhunting/` and the seed bundle in `data/headhunting/` beside `.output/`. For Docker, mount the seed bundle read-only at `/app/data/headhunting`. Use `EXUBOT_HEADHUNTING_ASSETS` for a different seed location and `EXUBOT_HEADHUNTING_PYTHON` for a specific renderer interpreter.
 

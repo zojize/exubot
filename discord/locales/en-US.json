@@ -1,0 +1,42 @@
+{
+  "commands/1pull": {
+    "name": "pull",
+    "description": "Draw one operator.",
+    "options": {
+      "寻访卡池": {
+        "name": "banner",
+        "description": "Choose a banner or leave blank to use your last one."
+      }
+    }
+  },
+  "commands/10pull": {
+    "name": "pull-ten",
+    "description": "Draw ten operators.",
+    "options": {
+      "寻访卡池": {
+        "name": "banner",
+        "description": "Choose a banner or leave blank to use your last one."
+      }
+    }
+  },
+  "commands/pullHistory": {
+    "name": "pull-history",
+    "description": "View your pull rating, banner stats and recent six-star operators.",
+    "options": {
+      "寻访卡池": {
+        "name": "banner",
+        "description": "Show pulls from one banner."
+      }
+    }
+  },
+  "commands/rollDice": {
+    "name": "roll-dice",
+    "description": "Roll up to six dice.",
+    "options": {
+      "骰子个数": {
+        "name": "count",
+        "description": "Number of dice to roll (1–6)."
+      }
+    }
+  }
+}

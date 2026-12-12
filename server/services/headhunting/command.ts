@@ -1,30 +1,54 @@
+import type { Language } from '../../../shared/headhunting/language'
+import type { HeadhuntingOperator } from '../../../shared/headhunting/media'
 import type { pullGacha } from '../../utils/gacha'
+import { bannerName, languageFor, operatorName } from '../../../shared/headhunting/language'
 import { dropMedia, pullMedia } from '../../../shared/headhunting/media'
+import { practiceOperatorNames } from '../../../shared/headhunting/practice'
+import { readCharacters } from '../../utils/gacha'
 import { packButtons } from './controls'
 
-export function packCaption(poolName: string, count: number, counter?: number) {
-  const heading = `${poolName} · ${count === 1
-    ? '寻访一次'
-    : '寻访十次'}`
+export function packCaption(poolName: string, count: number, language: Language, counter?: number) {
+  const banner = bannerName(poolName, language)
+  const single = count === 1
+  const label = language === 'en'
+    ? single ? 'Single pull' : 'Ten pulls'
+    : single ? '寻访一次' : '寻访十次'
+  const heading = `${banner} — ${label}`
   if (counter === undefined)
     return heading
-  return `${heading}\n已寻访次数：${counter}`
+  return language === 'en'
+    ? `${heading}\nBanner pulls: ${counter}`
+    : `${heading}\n已寻访次数：${counter}`
+}
+
+export function displayOperators(operators: HeadhuntingOperator[], language: Language) {
+  const characters = readCharacters()
+  return operators.map((op) => {
+    const character = characters[op.id]
+    const fallback = practiceOperatorNames[op.id] ?? character?.name ?? op.id
+    return {
+      ...op,
+      name: operatorName(op.id, fallback, language, character?.appellation),
+    }
+  })
 }
 
 export async function sendRecruitmentPack(id: string, pack: Awaited<ReturnType<typeof pullGacha>>) {
+  const { t, locale } = useDiscordI18n()
   if (pack === 'banner-unavailable')
-    return '这个卡池选项不可用，请重新选择寻访卡池。'
+    return t('unavailable')
   if (!pack)
-    return '未找到指定的寻访卡池，请检查卡池名称是否正确。'
+    return t('missing')
   const { operators, poolName, counter } = pack
   if (!operators.length)
-    return '寻访卡池剩余抽取次数已耗尽'
+    return t('exhausted')
 
-  pullMedia.warm(id, operators)
+  const language = languageFor(locale)
+  pullMedia.warm(id, displayOperators(operators, language), language)
   try {
     return await reply.file({ attachment: await dropMedia(operators), name: 'headhunting-drop.gif' })
-      .send(packCaption(poolName, operators.length, counter), {
-        components: packButtons(id, 'drop', operators.length),
+      .send(packCaption(poolName, operators.length, language, counter), {
+        components: packButtons(id, 'drop', operators.length, { language }),
       })
   }
   catch (error) {

@@ -70,7 +70,7 @@ def ink(layer, mask, xy, color):
 
 
 @lru_cache(maxsize=64)
-def item_row(icon_file, caption, count, first):
+def item_row(icon_file, caption, count, first, english=False):
     row = Image.new("RGBA", (128, 66))
     # Content center is (576,250.5) for the bottom row in a 640 x 360 game viewport.
     black = art("panel.webp").resize((128, 45), Image.Resampling.LANCZOS)
@@ -84,13 +84,22 @@ def item_row(icon_file, caption, count, first):
     size = (round(icon.width * 61 / max(icon.size)), round(icon.height * 61 / max(icon.size)))
     row.alpha_composite(icon.resize(size, Image.Resampling.LANCZOS),
                         (int(45.5 - size[0] / 2), round(32.5 - size[1] / 2)))
-    ink(row, art("label-first.png" if first else "label-repeat.png"), (75, 17), "white")
+    if english:
+        label = glyphs("First" if first else "Repeat", 21 if first else 33, 8)
+        ink(row, label, (110 - label.width, 16), "white")
+    else:
+        ink(row, art("label-first.png" if first else "label-repeat.png"), (75, 17), "white")
     if count in (1, 5, 10, 15, 30):
         ink(row, art(f"count-{count}.png"), (93 if count < 10 else 86, 27), "white")
     else:
         mask = glyphs(f"+{count}", 14 if count < 10 else 21, 10, 700)
         ink(row, mask, (110-mask.width, 28), "white")
-    if icon_file == "kernel/certificate.png":
+    if english:
+        width = min(92, round(face(800).getlength(caption) * 11 / 72))
+        text = glyphs(caption, width, 10, 800)
+        box_width = width + 12
+        text_xy = (round(77.5 - text.width / 2), 40)
+    elif icon_file == "kernel/certificate.png":
         text = glyphs("通用凭证", 35, 8)
         box_width = 48
         text_xy = (60, 40)
@@ -110,7 +119,7 @@ def item_row(icon_file, caption, count, first):
     return row
 
 
-def draw_awards(im, operator_id, op, copies_before, since_color, *, classic=False):
+def draw_awards(im, operator_id, op, copies_before, since_color, *, classic=False, translated=None):
     """Draw the complete overlay last. since_color is zero on the first frame following the white plateau."""
     rarity = op["rarity"]
     track = {3: REPEAT_THREE, 4: REPEAT_FOUR, 5: REPEAT_FIVE}.get(rarity, FIRST_SIX) if copies_before else FIRST_SIX
@@ -127,13 +136,21 @@ def draw_awards(im, operator_id, op, copies_before, since_color, *, classic=Fals
         amounts = {3: (5,5), 4: (30,30), 5: (5,8), 6: (10,15)}
         amount = amounts[rarity][int(copies_before >= 6)]
         certificate = "qualification.png" if rarity < 5 else "distinction.png"
-    rows = [item_row(certificate, "", amount, first)]
+    caption = {
+        "kernel/certificate.png": "Universal Cert.",
+        "distinction.png": "Distinction",
+        "qualification.png": "Qualification",
+    }[certificate] if translated else ""
+    rows = [item_row(certificate, caption, amount, first, bool(translated))]
     token = operator_id + ".png"
     if classic:
         token = "kernel/" + token
     if not first:
-        caption = op["name"] + ("的中坚信物" if classic else "的信物")
-        rows.append(item_row(token, caption, 1, False))
+        if translated:
+            caption = "Kernel Token" if classic else "Operator Token"
+        else:
+            caption = op["name"] + ("的中坚信物" if classic else "的信物")
+        rows.append(item_row(token, caption, 1, False, bool(translated)))
     for index, layer in enumerate(rows):
         mask = layer.getchannel("A")
         if alpha < 1:

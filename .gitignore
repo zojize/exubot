@@ -12,3 +12,5 @@ data/*
 
 .venv-cn/
 __pycache__/
+
+/headhunting/en.json

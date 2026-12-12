@@ -22,7 +22,8 @@
     "chokidar": "catalog:server",
     "discord.js": "catalog:server",
     "nuxt-discord": "catalog:server",
-    "puppeteer": "catalog:server"
+    "puppeteer": "catalog:server",
+    "vue-i18n": "catalog:server"
   },
   "devDependencies": {
     "@antfu/eslint-config": "catalog:dev",
