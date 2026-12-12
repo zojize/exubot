@@ -4,6 +4,7 @@ import { pwa } from './app/config/pwa'
 import { appDescription } from './app/constants/index'
 
 const publicReference = process.env.EXUBOT_PUBLIC_REFERENCE === 'true'
+const privateDashboard = !publicReference && process.env.EXUBOT_PRIVATE_DASHBOARD === 'true'
 
 export default defineNuxtConfig({
   modules: [
@@ -73,7 +74,9 @@ export default defineNuxtConfig({
     },
     prerender: {
       crawlLinks: false,
-      routes: ['/'],
+      routes: privateDashboard
+        ? []
+        : ['/'],
       ...(publicReference && { failOnError: true }),
     },
   },
@@ -102,8 +105,9 @@ export default defineNuxtConfig({
 
   discord: {
     autoStart: !publicReference,
+    dashboard: privateDashboard,
     reference: publicReference
-      ? { access: 'public', dashboardOrigin: 'http://localhost:3435' }
+      ? { access: 'public', showAdminLink: false }
       : false,
     watch: {
       enabled: true,
@@ -120,5 +124,7 @@ export default defineNuxtConfig({
     },
   },
 
-  pwa,
+  pwa: privateDashboard
+    ? { disable: true }
+    : pwa,
 })

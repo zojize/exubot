@@ -260,8 +260,8 @@ catalogs:
       specifier: ^14.28.1
       version: 14.28.1
     nuxt-discord:
-      specifier: 0.2.1
-      version: 0.2.1
+      specifier: 0.3.0
+      version: 0.3.0
     puppeteer:
       specifier: ^25.19.0
       version: 25.19.0
@@ -278,7 +278,7 @@ importers:
         version: 14.28.1
       nuxt-discord:
         specifier: catalog:server
-        version: 0.2.1(031f2dfb4750c165cb9b63bf112fca44)
+        version: 0.3.0(031f2dfb4750c165cb9b63bf112fca44)
       puppeteer:
         specifier: catalog:server
         version: 25.19.0
@@ -5234,10 +5234,14 @@ packages:
   nth-check@2.1.1:
     resolution: {integrity: sha512-lqjrjmaOoAnWfMmBPL+XNnynZh2+swxiX3WUE0s4yEHI6m+AwrK2UZOimIRl3X/4QctVqS8AiZjFqyOGrMXb/w==}
 
-  nuxt-discord@0.2.1:
-    resolution: {integrity: sha512-ml3upS5DN1XpAyHM5X5gDLuZNVJbj20CgqZJNg88iiAgNbH946Y2AAWxUfzAmIk1rmnuBYMREtZMtR7l1xCVJg==}
+  nuxt-discord@0.3.0:
+    resolution: {integrity: sha512-hVgdGgEZRJO5cHaznlf1zq1vkzJcZP4kKHu1Z6UJx2ZR7lnMxjI5M2ZCvNj1xeHep2v2PkymyCNQ7Wtr0qcQ7A==}
     peerDependencies:
       discord.js: ^14.28.1
+      vue-i18n: ^11.4.0
+    peerDependenciesMeta:
+      vue-i18n:
+        optional: true
 
   nuxt@4.7.0:
     resolution: {integrity: sha512-EancrkdwxojFZn0cjmB1xe1eBHml1j5JUCZM7oIaPqyYsgU21UUqxEOuNn1hdnBM3lcRiBqS85DlU/9Fcx9NTg==}
@@ -12263,7 +12267,7 @@ snapshots:
     dependencies:
       boolbase: 1.0.0
 
-  nuxt-discord@0.2.1(031f2dfb4750c165cb9b63bf112fca44):
+  nuxt-discord@0.3.0(031f2dfb4750c165cb9b63bf112fca44):
     dependencies:
       '@fontsource-variable/source-sans-3': 5.3.1
       '@iconify-json/lucide': 1.2.159
@@ -12276,6 +12280,7 @@ snapshots:
       chokidar: 6.0.0
       defu: 6.1.7
       discord.js: 14.28.1
+      h3: 1.15.11
       knitwork: 1.3.0
       listhen: 1.10.1(srvx@1.0.8)
       rollup: 4.68.8
