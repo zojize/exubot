@@ -19,6 +19,12 @@ The dice command uses Chrome, ffmpeg, and the online dice renderer.
 
 The Docker image includes the game tables, Chromium, ffmpeg, Python, and Pillow. Mount a writable `/app/data` to persist recruitment progress. If mounting the entire directory, include the game data submodule and headhunting media in the mount. To use dice in Docker, run with `--init` and configure the [Chromium sandbox capability](https://pptr.dev/guides/docker).
 
+### Command reference and private dashboard
+
+Netlify builds the public reference at `/commands/` with `EXUBOT_PUBLIC_REFERENCE=true`. This static build excludes the bot connection, dashboard and admin APIs.
+
+For a private dashboard, build the Node server with `EXUBOT_PRIVATE_DASHBOARD=true pnpm build` and leave `EXUBOT_PUBLIC_REFERENCE` unset. Run it with `NITRO_HOST=127.0.0.1` and set `DISCORD_DASHBOARD_ORIGIN` to the browser origin of your SSH tunnel. [Register the Discord callback](https://zojize.github.io/nuxt-discord/dashboard/#hosting-a-private-dashboard) and open `/discord/slash-commands` through the tunnel.
+
 ### Headhunting animation
 
 Use `/寻访一次` for a single pull or `/寻访十次` for ten. Search `寻访卡池` by banner name, ID, or featured operator. Leave it blank to use your last selection in this server. Anyone who can see the pack can press `开包`. If a friend opens it for you, their name appears on the reveal. On a ten-pull, either of you can press `→` for the next operator or `SKIP` for the full lineup. The draws count toward the player who requested the pack.
