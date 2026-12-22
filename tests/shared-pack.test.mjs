@@ -18,7 +18,7 @@ const credit = `<@${friend}> 帮 <@${owner}> 开了包`
 const gacha = `data:text/javascript,${encodeURIComponent(`
   export const packs = new Map()
   export const findGachaPack = id => packs.get(id)
-  export const readCharacters = () => ({ a: { name: '阿米娅' } })
+  export const readCharacters = () => ({ a: { name: '阿米娅', appellation: 'Amiya' } })
 `)}`
 const media = `data:text/javascript,${encodeURIComponent(`
   export const dropMedia = () => {}
@@ -62,7 +62,7 @@ after(async () => {
   await rm(app, { recursive: true, force: true })
 })
 
-function discordPack(id, count, scope = guildId) {
+function discordPack(id, count, scope = guildId, language = 'zh') {
   const receipt = Object.freeze({
     guildId: scope,
     poolName: '惊奇幻想夜',
@@ -77,14 +77,15 @@ function discordPack(id, count, scope = guildId) {
       id,
       user: { id: owner },
     },
-    components: packButtons(id, 'drop', count),
+    components: packButtons(id, 'drop', count, { language }),
     content: '',
   }
   const updates = []
   const notices = []
   const gateway = { failUpload: false, loseUploadResponse: false }
   const button = (index = 0) => message.components[0].components[index].custom_id
-  const click = (user, customId = button(), server = guildId) => press({
+  const click = (user, customId = button(), server = guildId, locale = 'zh-CN') => press({
+    locale,
     isButton: () => true,
     customId,
     user: { id: user },
@@ -158,7 +159,7 @@ test('failed opening restores an unclaimed pack; a self-open writes no attributi
   assert.deepEqual(journal.readPackEdits(), [])
   pack.gateway.failUpload = false
   await pack.click(owner)
-  assert.match(pack.message.content, /寻访结果 · 阿米娅（5星）/)
+  assert.match(pack.message.content, /寻访结果：阿米娅（5星）/)
   assert.ok(!pack.message.content.includes('开了包'))
   assert.deepEqual(pack.message.components, [])
 })
@@ -211,4 +212,37 @@ test('receipts stay in their server, and old unscoped receipts require the origi
   old.message.interactionMetadata.id = '127'
   await old.click(friend)
   assert.ok(old.message.content.includes(credit))
+})
+
+test('an English pack keeps its language when a Chinese-speaking helper opens it and on recovery', async () => {
+  const pack = discordPack('129', 10, guildId, 'en')
+  assert.equal(pack.message.components[0].components[0].label, 'Open pack')
+  await pack.click(friend)
+  assert.equal(pack.updates[0].components[0].components[0].label, 'Opening…')
+  assert.match(pack.message.content, /Night of Wonders — Ten pulls\nBanner pulls: 22/)
+  assert.match(pack.message.content, /opened the pack for/)
+  await pack.click(bystander)
+  assert.match(pack.notices[0], /继续查看/)
+  await pack.click(bystander, pack.button(), guildId, 'en-GB')
+  assert.match(pack.notices[1], /Only the player/)
+  journal.recordPackEdit('channel', pack.message.id, pack.button())
+  pack.message.components = packButtons('129', 'open', 10, { language: 'en', pending: 'next', helperId: friend })
+  await recover({
+    isReady: () => true,
+    user: { id: 'bot' },
+    rest: {
+      get: async () => ({
+        ...pack.message,
+        author: { id: 'bot' },
+      }),
+      patch: async (_, { body }) => { pack.message.components = body.components },
+    },
+  })
+  assert.deepEqual(pack.message.components[0].components.map(b => b.label), ['→', 'Skip'])
+  await pack.click(friend)
+  assert.match(pack.message.content, /Operator 1 of 10: Amiya \(5★\)/)
+  await pack.click(owner, pack.button(1))
+  assert.match(pack.message.content, /Results: Amiya/)
+  assert.doesNotMatch(pack.message.content, /\p{Script=Han}/u)
+  assert.deepEqual(pack.message.components, [])
 })

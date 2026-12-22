@@ -6,6 +6,7 @@ from pathlib import Path
 from PIL import Image
 
 from gif import GIF_FPS, encode_gif
+from renderer.english import recruitment_text
 from renderer.operator_reveal import OPERATORS, render_video
 from sources import DATA, artwork_id
 from ten.fan import render_fan_video
@@ -14,7 +15,7 @@ from ten.summary import render_summary_video
 BAG = DATA / "bag"
 
 
-def render(operators, stage, index, output):
+def render(operators, stage, index, output, language="zh"):
     if len(operators) not in (1, 10):
         raise ValueError("Expected one or ten operators")
     ids = tuple(artwork_id(op["id"]) for op in operators)
@@ -26,9 +27,10 @@ def render(operators, stage, index, output):
 
     def reveal(i, path):
         op = operators[i]
+        translated = recruitment_text(ids[i], OPERATORS[ids[i]], op.get("name")) if language == "en" else None
         render_video(ids[i], path, first_hire=op["copiesBefore"] == 0,
                      copies_before=op["copiesBefore"], seed=op["seed"], lineup=ten,
-                     classic=op.get("classic", False), fps=GIF_FPS)
+                     classic=op.get("classic", False), fps=GIF_FPS, translated=translated)
 
     work = output.parent
     if stage == "open":
@@ -60,4 +62,4 @@ def render(operators, stage, index, output):
 
 if __name__ == "__main__":
     request = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
-    render(request["operators"], request["stage"], request["index"], Path(sys.argv[1]))
+    render(request["operators"], request["stage"], request["index"], Path(sys.argv[1]), request.get("language", "zh"))

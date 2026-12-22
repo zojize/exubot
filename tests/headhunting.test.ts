@@ -8,6 +8,7 @@ test('opening a single pack ends on its reveal', () => {
   const press = readPackButton(open!.custom_id)!
   assert.deepEqual(press, {
     id: '7',
+    language: 'zh',
     view: 'drop',
     action: 'open',
     helperId: undefined,

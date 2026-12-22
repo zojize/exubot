@@ -11,3 +11,17 @@ for = "/api/discord/reference"
 
 [headers.values]
 Content-Type = "application/json; charset=utf-8"
+
+[[redirects]]
+from = "/commands"
+query = { locale = ":locale" }
+to = "/commands/:locale/"
+status = 200
+force = true
+
+[[redirects]]
+from = "/api/discord/reference"
+query = { locale = ":locale" }
+to = "/api/discord/reference-:locale.json"
+status = 200
+force = true

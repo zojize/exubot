@@ -38,6 +38,7 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
     ])
       await mkdir(join(app, path), { recursive: true })
     for (const path of [
+      'discord/i18n.ts',
       'discord/commands/1pull.ts',
       'discord/commands/10pull.ts',
       'discord/commands/pullHistory.ts',
@@ -49,6 +50,7 @@ nodeTest('gacha progress survives command edits and process restarts', async () 
       'server/services/headhunting/history-command.ts',
     ])
       await copyFile(join(root, path), join(app, path))
+    await cp(join(root, 'discord/locales'), join(app, 'discord/locales'), { recursive: true })
     await cp(join(root, 'shared/headhunting'), join(app, 'shared/headhunting'), { recursive: true })
     const modules = join(app, 'node_modules')
     await mkdir(modules)
@@ -254,12 +256,13 @@ esac
       assert.fail(`Waiting for command description "${description}" failed.\n${log}`)
     }
 
-    async function run(name, pool) {
+    async function run(name, pool, locale = 'zh-CN') {
       const res = await fetch(`${api}/test`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name,
+          locale,
           options: { 寻访卡池: pool },
         }),
         signal: AbortSignal.timeout(10_000),
@@ -282,6 +285,8 @@ esac
     const initialHistory = await run('寻访记录')
     assert.equal(initialHistory.ok, true, initialHistory.error ?? log)
     assert.match(initialHistory.response, /还没有寻访记录/)
+    assert.match((await run('寻访记录', undefined, 'en-GB')).response, /haven’t made any pulls/)
+    assert.match((await run('寻访一次', 'missing', 'en-US')).response, /Banner not found/)
     await pull('寻访一次', 1)
     await pull('寻访十次', 11)
     const history = await run('寻访记录', 'test')
@@ -291,6 +296,10 @@ esac
     assert.equal(report.player, 'Dashboard preview')
     assert.equal(report.total, 11)
     assert.equal(report.counts[4], 11)
+    assert.equal((await run('寻访记录', 'test', 'en-US')).ok, true)
+    const englishReport = JSON.parse(await readFile(join(app, 'history-input.json'), 'utf8'))
+    assert.equal(englishReport.language, 'en')
+    assert.equal(englishReport.total, 11)
     await write('fail-history-render', '1')
     const fallback = await run('寻访记录', 'test')
     assert.equal(fallback.ok, true, fallback.error ?? log)
@@ -298,7 +307,12 @@ esac
     const historyChoices = await fetch(`${api}/autocomplete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ command: '寻访记录', option: '寻访卡池', value: 'Poo' }),
+      body: JSON.stringify({
+        locale: 'zh-CN',
+        command: '寻访记录',
+        option: '寻访卡池',
+        value: 'Poo',
+      }),
     })
     assert.deepEqual(await historyChoices.json(), [
       { name: 'Pool', value: 'test' },
@@ -315,7 +329,7 @@ ${edited}`)
 
     await waitForDescription('Edited pull')
     assert.match(await pull('寻访一次', 12), /^Edited reply\n/)
-    await pull('寻访十次', 22)
+    assert.equal((await run('寻访十次', undefined, 'en-GB')).response, 'Pool — Ten pulls\nBanner pulls: 22')
 
     await pull('寻访一次', 1, 'Second Pool')
     await pull('寻访十次', 11)
@@ -368,7 +382,7 @@ ${edited}`)
       // One player uses the same banners in two servers as well as the dashboard's DM context.
       assert.match(await pull('guild-a', 1, 'second'), /Second Pool/)
       await pull('guild-a', 2)
-      assert.match(await pull('guild-b', 1), /^Pool ·/)
+      assert.match(await pull('guild-b', 1), /^Pool —/)
       await pull('guild-b', 1, 'second')
       await pull('guild-b', 2)
       const a = '111111111111111111'
@@ -482,10 +496,15 @@ ${edited}`)
         },
       }
       await activate('standard', [first, newer, standard], { standard: standardTable })
-      const choices = async value => (await fetch(`${api}/autocomplete`, {
+      const choices = async (value, locale = 'zh-CN') => (await fetch(`${api}/autocomplete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: '寻访一次', option: '寻访卡池', value }),
+        body: JSON.stringify({
+          locale,
+          command: '寻访一次',
+          option: '寻访卡池',
+          value,
+        }),
       })).json()
       assert.deepEqual(await choices(eventName), [])
       assert.match((await run('other', practiceId)).response, /请重新选择寻访卡池/)
@@ -510,10 +529,10 @@ ${edited}`)
       const priorCount = realReceipts()
       const priorSelection = realSelection()
       const ten = await run('寻访十次', eventName)
-      assert.equal(ten.response, `${practiceName} · 寻访十次\n已寻访次数：10`)
-      assert.match(await pull('寻访一次', 11, practiceName), /惊奇幻想夜 · 寻访一次/)
+      assert.equal(ten.response, `${practiceName} — 寻访十次\n已寻访次数：10`)
+      assert.match(await pull('寻访一次', 11, practiceName), /惊奇幻想夜 — 寻访一次/)
       const original = await run('practice-retry', practiceId)
-      assert.equal(original.response, `${practiceName} · 寻访一次\n已寻访次数：1`)
+      assert.equal(original.response, `${practiceName} — 寻访一次\n已寻访次数：1`)
       assert.deepEqual(realProgress(), priorState)
       assert.deepEqual(realSelection(), priorSelection)
       assert.equal(realReceipts(), priorCount)
@@ -605,7 +624,10 @@ ${edited}`)
       assert.equal((await run('practice-retry', eventName)).response, original.response)
       assert.equal(realReceipts(), regularAfterPull)
       await pull('寻访一次', 1, eventName)
-      await pull('寻访十次', 11, practiceName)
+      assert.deepEqual(await choices('night of won', 'en-US'), [
+        { name: 'Night of Wonders', value: officialId },
+      ])
+      assert.equal((await run('寻访十次', 'Night of Wonders', 'en-US')).response, 'Night of Wonders — Ten pulls\nBanner pulls: 11')
       await pull('寻访一次', 12, officialId)
       assert.match(await pull('寻访一次', 13), /惊奇幻想夜/)
       assert.match(await pull('guild-b', 1), /惊奇幻想夜/)

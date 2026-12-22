@@ -218,7 +218,7 @@ test('exceptional luck needs both a short wait and frequent UP hits', () => {
   }
   assert.deepEqual(historyGrade(sample), {
     grade: '传说级欧皇',
-    ratingReason: '六星平均 25 抽（10 次完整间隔） · UP 9/10',
+    ratingReason: '六星平均 25 抽（10 次完整间隔），UP 9/10',
   })
   assert.equal(historyGrade({ ...sample, waits: 251 }).grade, '双层至尊欧皇')
   assert.equal(historyGrade({ ...sample, missed: 2 }).grade, '双层至尊欧皇')
@@ -264,8 +264,8 @@ test('a verified UP hit after a receipt gap contributes to hit rate while its wa
   const summary = readPullHistory(db, player, poolName, operator, 'gaps')
   assert.equal(summary.grade, '传说级欧皇')
   assert.equal(summary.recent[0]?.wait, undefined)
-  assert.equal(summary.ratingReason, '六星平均 1 抽（4 次完整间隔） · UP 5/5')
-  assert.ok(historyEmbed(summary).description.endsWith(`${summary.grade} · ${summary.ratingReason}`))
+  assert.equal(summary.ratingReason, '六星平均 1 抽（4 次完整间隔），UP 5/5')
+  assert.ok(historyEmbed(summary).description.endsWith(`${summary.grade} — ${summary.ratingReason}`))
 })
 
 test('known no-UP results are exempt from the grade; unavailable metadata suppresses the UP-based verdict', (t) => {
@@ -298,6 +298,39 @@ test('known no-UP results are exempt from the grade; unavailable metadata suppre
   const unknown = readPullHistory(db, player, poolName, operator, undefined, () => ({ category: '标准寻访' }))
   assert.equal(unknown.grade, '欧气满满')
   const fallback = historyEmbed(unknown)
-  assert.match(fallback.fields.find(f => f.name === '卡池分类')!.value, /六星 8 次 · UP 3 \/ 歪 2 · 已知 5 次/)
+  assert.match(fallback.fields.find(f => f.name === '卡池分类')!.value, /六星 8 次，UP 3 \/ 歪 2，已知 5 次/)
   assert.equal(JSON.stringify(fallback).includes('十连多金'), false)
+})
+
+test('English history keeps the same receipts, localizes search and supplies an English text fallback', (t) => {
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  initializeGachaDatabase(db)
+  save(db, player, 'first', { six: 5 }, 0)
+  save(db, player, 'second', { three: 1 }, 1)
+  pack(db, 'first', 5, '100', Array.from({ length: 5 }, () => ['six', 6, true]))
+  pack(db, 'second', 1, '99', [
+    ['three', 3],
+  ])
+  db.prepare('UPDATE gacha_packs SET pool_name = ?, pool_category = ?').run('标准寻访', '标准寻访')
+  const zh = searchHistoryPools(db, player, poolName, '标准')
+  const en = searchHistoryPools(db, player, poolName, 'standard', 'en')
+  assert.equal(en.length, 2)
+  assert.deepEqual(searchHistoryPools(db, player, poolName, 'standard', 'zh'), zh)
+  assert.equal(readPullHistory(db, player, poolName, operator, 'standard headhunting').total, 0)
+  assert.equal(new Set(en.map(item => item.name)).size, 2)
+  assert.deepEqual(en.map(item => item.value), zh.map(item => item.value))
+  assert.deepEqual(searchHistoryPools(db, player, poolName, '标准', 'en'), en)
+  const summary = readPullHistory(db, player, poolName, () => ({ name: 'Skadi', rarity: 6 }), en[0]!.value, undefined, 'en')
+  assert.equal(summary.total, 5)
+  assert.equal(summary.language, 'en')
+  assert.equal(summary.pool, en[0]!.name)
+  assert.equal(summary.grade, 'Legendary luck')
+  assert.equal(summary.ratingReason, '1 pull per 6★ over 5 intervals, 5/5 featured')
+  const fallback = historyEmbed(summary)
+  assert.doesNotMatch(JSON.stringify(fallback), /\p{Script=Han}/u)
+  assert.match(fallback.title, /Pull history/)
+  assert.match(fallback.fields[1]!.value, /Pull #5 {2}Skadi, after 1 pull, featured/)
+  assert.match(fallback.fields[2]!.value, /5 featured \/ 0 off-banner/)
+  assert.equal(readPullHistory(db, player, poolName, operator, 'first').grade, '传说级欧皇')
 })

@@ -265,6 +265,9 @@ catalogs:
     puppeteer:
       specifier: ^25.19.0
       version: 25.19.0
+    vue-i18n:
+      specifier: ^11.4.0
+      version: 11.4.28
 
 importers:
 
@@ -278,10 +281,13 @@ importers:
         version: 14.28.1
       nuxt-discord:
         specifier: catalog:server
-        version: 0.3.0(031f2dfb4750c165cb9b63bf112fca44)
+        version: 0.3.0(3e47f5a8aac008fbaf5a77d0963398f8)
       puppeteer:
         specifier: catalog:server
         version: 25.19.0
+      vue-i18n:
+        specifier: catalog:server
+        version: 11.4.28(vue@3.5.46(@typescript/typescript6@6.0.2))
     devDependencies:
       '@antfu/eslint-config':
         specifier: catalog:dev
@@ -1157,6 +1163,22 @@ packages:
 
   '@internationalized/number@3.6.9':
     resolution: {integrity: sha512-GgWy2caO/+hV9sT/oCTWGHvbjmJMPT9kkXzoKRLnkEq7adghhR7UprhvY9sXrKfrp3NcDfhF6QQHXR1KfQbB8g==}
+
+  '@intlify/core-base@11.4.28':
+    resolution: {integrity: sha512-zg+DUB1H85j7xTb+VIhfllQKdlPSkrBAI1qGndLQzPa4YVbmJ5TB9jrLslbmuPL3RZds1bCw2Dwkbn3/wU/jOQ==}
+    engines: {node: '>= 22'}
+
+  '@intlify/devtools-types@11.4.28':
+    resolution: {integrity: sha512-fdJ54QC5+BvHKUJ5iy8r7rblXSR0wWVoj26wh9dwQM0zMBhbIhvI3AGm2BW1PMg1pgKC1Up3CjbwBLm2acyNjQ==}
+    engines: {node: '>= 22'}
+
+  '@intlify/message-compiler@11.4.28':
+    resolution: {integrity: sha512-wsel+xJWCqD94Uuzw1dIyQlxDS7TmQXa7/kh6XkyLMbfXLMYQpYTedFvYTjkPN3l2zxU0T9gR28QIMBUl42WjQ==}
+    engines: {node: '>= 22'}
+
+  '@intlify/shared@11.4.28':
+    resolution: {integrity: sha512-Sl1S6zEZlt6xEPfth+JFtNh9IuLwLywtS1wNq8awbj01TNUs4IlGw8ZaBWTjPOP37L4UbLNZ/yksYR00Rt3wzw==}
+    engines: {node: '>= 22'}
 
   '@isaacs/fs-minipass@4.0.1':
     resolution: {integrity: sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w==}
@@ -3108,6 +3130,9 @@ packages:
     resolution: {integrity: sha512-wX6oh5v54jjyoA4mn/RDo1Lb2xUe6yBxw4l0FafzQccvPAnzWjRXWwy2x1MuOuOq237OmMRFlGHC3zvQGfTKdg==}
     engines: {node: '>=22.12.0'}
     hasBin: true
+
+  '@vue/devtools-api@6.6.4':
+    resolution: {integrity: sha512-sGhTPMuXqZ1rVOk32RylztWkfXTRhuS7vgAKv0zjqk8gbsHkJ7xfFf+jbySxt7tWObEJwyKaHMikV/WGDiQm8g==}
 
   '@vue/devtools-api@8.2.1':
     resolution: {integrity: sha512-6u4vXBlIBAC1wMplIZgpyPn7uh/s4Bf6F5bMzvLv+EdJ0aHs/+4B7Ygv864EStQSjRbsRzTko/kUG1A1IejQ3A==}
@@ -6449,6 +6474,12 @@ packages:
     peerDependencies:
       eslint: ^8.57.0 || ^9.0.0 || ^10.0.0
 
+  vue-i18n@11.4.28:
+    resolution: {integrity: sha512-+xITTwVTr3WObpjcfeKmh8hDAnupGfYweoS5GIze3bPw4OKUr8ZJdRKmGICxbzn8vgHgH8Qyn0eBZQowpOFyFA==}
+    engines: {node: '>= 22'}
+    peerDependencies:
+      vue: ^3.0.0
+
   vue-router@5.5.1:
     resolution: {integrity: sha512-lUENd/QIhKd2HWACnXID3us0GWBnuOi3BwkTUzce2+4nfM/b3seV5saNURM9+wt48/qUxviotpcm7yFxC0U4qA==}
     peerDependencies:
@@ -7434,6 +7465,24 @@ snapshots:
   '@internationalized/number@3.6.9':
     dependencies:
       '@swc/helpers': 0.5.24
+
+  '@intlify/core-base@11.4.28':
+    dependencies:
+      '@intlify/devtools-types': 11.4.28
+      '@intlify/message-compiler': 11.4.28
+      '@intlify/shared': 11.4.28
+
+  '@intlify/devtools-types@11.4.28':
+    dependencies:
+      '@intlify/core-base': 11.4.28
+      '@intlify/shared': 11.4.28
+
+  '@intlify/message-compiler@11.4.28':
+    dependencies:
+      '@intlify/shared': 11.4.28
+      source-map-js: 1.2.4
+
+  '@intlify/shared@11.4.28': {}
 
   '@isaacs/fs-minipass@4.0.1':
     dependencies:
@@ -9878,6 +9927,8 @@ snapshots:
       - ocache
       - srvx
 
+  '@vue/devtools-api@6.6.4': {}
+
   '@vue/devtools-api@8.2.1':
     dependencies:
       '@vue/devtools-kit': 8.2.1
@@ -12267,7 +12318,7 @@ snapshots:
     dependencies:
       boolbase: 1.0.0
 
-  nuxt-discord@0.3.0(031f2dfb4750c165cb9b63bf112fca44):
+  nuxt-discord@0.3.0(3e47f5a8aac008fbaf5a77d0963398f8):
     dependencies:
       '@fontsource-variable/source-sans-3': 5.3.1
       '@iconify-json/lucide': 1.2.159
@@ -12288,6 +12339,8 @@ snapshots:
       tailwindcss: 4.3.5
       typescript: '@typescript/typescript6@6.0.2'
       ws: 8.23.0
+    optionalDependencies:
+      vue-i18n: 11.4.28(vue@3.5.46(@typescript/typescript6@6.0.2))
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -13812,6 +13865,14 @@ snapshots:
       semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
+
+  vue-i18n@11.4.28(vue@3.5.46(@typescript/typescript6@6.0.2)):
+    dependencies:
+      '@intlify/core-base': 11.4.28
+      '@intlify/devtools-types': 11.4.28
+      '@intlify/shared': 11.4.28
+      '@vue/devtools-api': 6.6.4
+      vue: 3.5.46(@typescript/typescript6@6.0.2)
 
   vue-router@5.5.1(@vue/compiler-sfc@3.5.46)(esbuild@0.28.2)(pinia@4.1.0(@typescript/typescript6@6.0.2)(@vue/devtools-api@8.2.1)(vue@3.5.46(@typescript/typescript6@6.0.2)))(rolldown@1.2.19)(rollup@4.68.8)(vite@8.3.8)(vue@3.5.46(@typescript/typescript6@6.0.2))(webpack@5.113.0(cssnano@9.9.0(postcss@8.5.33))(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.33)):
     dependencies:
