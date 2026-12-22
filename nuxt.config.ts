@@ -133,6 +133,8 @@ export default defineNuxtConfig({
   discord: {
     autoStart: !publicReference,
     dashboard: privateDashboard,
+    health: privateDashboard,
+    gatewayTimeout: privateDashboard ? 120_000 : 0,
     reference: publicReference
       ? { access: 'public', showAdminLink: false }
       : false,

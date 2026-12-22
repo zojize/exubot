@@ -25,6 +25,8 @@ Netlify builds the [Chinese](https://snazzy-tulumba-9472d2.netlify.app/commands/
 
 For a private dashboard, build the Node server with `EXUBOT_PRIVATE_DASHBOARD=true pnpm build` and leave `EXUBOT_PUBLIC_REFERENCE` unset. Run it with `NITRO_HOST=127.0.0.1` and set `DISCORD_DASHBOARD_ORIGIN` to the browser origin of your SSH tunnel. [Register the Discord callback](https://zojize.github.io/nuxt-discord/dashboard/#hosting-a-private-dashboard) and open `/discord/slash-commands` through the tunnel.
 
+The private build serves `/__discord-health/live` and `/__discord-health/ready` on the same listener. The probes return only an `ok` flag and require no login. Sign in to the dashboard to inspect gateway and interaction counters at `/api/discord/health`. Run the bot under a process supervisor with backoff so it restarts if the gateway stays unavailable for two minutes.
+
 ### Command languages
 
 English (US and UK) and Simplified Chinese share the same banners and pull history. Discord selects the language from the player's settings. Other languages use Chinese. A pack keeps the original player's language when another player opens it.
