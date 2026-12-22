@@ -198,7 +198,13 @@ def render(data, assets):
         heading = short(owner, face, 454 - face.getlength(suffix)) + suffix
     label(MARGIN, 37, heading, 29, bold=True, width=454)
     scope = data.get("pool") or ("All banners" if en else "全部卡池")
-    label(RIGHT, 37, scope, 22, MUTED, width=230, anchor="rm", wrap=True)
+    # Keep the record number and date on one line for banners with the same name.
+    edition = re.fullmatch(r"(.+?)\s*([（(][^()（）]+[）)])", scope)
+    if edition and font(path, 18, False).getlength(scope) > 230:
+        label(RIGHT, 25, edition[1], 20, MUTED, width=230, anchor="rm")
+        label(RIGHT, 49, edition[2], 18, MUTED, width=230, anchor="rm")
+    else:
+        label(RIGHT, 37, scope, 22, MUTED, width=230, anchor="rm", wrap=True)
 
     box(MARGIN, 72, 708, 104, "#1d3937")
     box(MARGIN, 86, 5, 76, TEAL, 2)

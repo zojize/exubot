@@ -113,6 +113,31 @@ class HistoryCardTests(unittest.TestCase):
             self.assertIn(" ".join(wanted.split()), labels)
         self.assertEqual(labels.count(data["pool"]), 1)
 
+    def test_history_header_keeps_the_record_and_date_together(self):
+        for language, title, qualifier in [
+            ("zh", "惊奇幻想夜", "（记录 2, 2026/12/22）"),
+            ("en", "Night of Wonders", "(Record 2, 12/22/2026)"),
+        ]:
+            with self.subTest(language=language), tempfile.TemporaryDirectory() as empty:
+                data = report()
+                data["language"] = language
+                data["pool"] = title + (" " if language == "en" else "") + qualifier
+                lines = []
+                draw_text = ImageDraw.ImageDraw.text
+
+                def record(draw, xy, value, *args, **kwargs):
+                    if xy[0] == card.RIGHT and xy[1] < 72:
+                        lines.append((value, draw.textbbox(xy, value, font=kwargs["font"], anchor=kwargs["anchor"])))
+                    return draw_text(draw, xy, value, *args, **kwargs)
+
+                with patch.object(ImageDraw.ImageDraw, "text", record):
+                    card.render(data, Path(empty))
+                self.assertEqual([value for value, _ in lines], [title, qualifier])
+                top, bottom = (bounds for _, bounds in lines)
+                self.assertGreaterEqual(min(top[0], bottom[0]), card.RIGHT - 230)
+                self.assertLessEqual(top[3], bottom[1])
+                self.assertLess(bottom[3], 72)
+
     def test_english_card_translates_all_labels_and_wraps_long_names(self):
         data = report()
         data.update(language="en", player="Doctor", grade="A lucky detour")
